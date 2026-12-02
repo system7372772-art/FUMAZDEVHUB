@@ -870,6 +870,31 @@ LT("Co-op Mode", "Modo cooperativo", "Modo cooperativo")
 LT("Language", "Idioma", "Idioma")
 LT("Choose the language of Legacy Service. Changes apply immediately", "Elige el idioma de Legacy Service. Los cambios se aplican al instante", "Escolha o idioma do Legacy Service. As mudanças se aplicam na hora")
 LT("Current language: English", "Idioma actual: English", "Idioma atual: English")
+LT("Auto Build: idle", "Auto Build: en espera", "Auto Build: parado")
+LT("Bottom-Up Order", "Orden de abajo hacia arriba", "Ordem de baixo para cima")
+LT("Builds the layers from the bottom up so every block has support", "Construye las capas de abajo hacia arriba para que cada bloque tenga soporte", "Constrói as camadas de baixo para cima para que cada bloco tenha suporte")
+LT("Skip Existing Bricks", "Omitir bricks existentes", "Pular bricks existentes")
+LT("Does not rebuild standard bricks that are already in place", "No vuelve a construir los bricks estándar que ya están en su lugar", "Não reconstrói os bricks padrão que já estão no lugar")
+LT("Verify and Repair", "Verificar y reparar", "Verificar e reparar")
+LT("After building, checks for missing standard bricks and places them again", "Al terminar, busca bricks estándar que falten y los vuelve a colocar", "Ao terminar, procura bricks padrão que faltam e os coloca novamente")
+LT("Gear ID (e.g. 18474459)", "ID del gear (ej. 18474459)", "ID do gear (ex. 18474459)")
+LT("The gear ID that gets requested with ;Gear me", "El ID del gear que se pide con ;Gear me", "O ID do gear que é pedido com ;Gear me")
+LT("Gear name", "Nombre del gear", "Nome do gear")
+LT("The name shown on the button of the saved gear", "El nombre que se muestra en el botón del gear guardado", "O nome mostrado no botão do gear salvo")
+LT("Gears: ready", "Gears: listo", "Gears: pronto")
+LT("Save Gear", "Guardar gear", "Salvar gear")
+LT("Saves the gear permanently with that name. It stays after running the script again", "Guarda el gear de forma permanente con ese nombre. Se queda aunque vuelvas a ejecutar el script", "Salva o gear permanentemente com esse nome. Continua mesmo se você executar o script de novo")
+LT("Delete Saved Gear", "Eliminar gear guardado", "Excluir gear salvo")
+LT("Deletes the saved gear whose name is written in the name box", "Elimina el gear guardado cuyo nombre está escrito en la casilla del nombre", "Exclui o gear salvo cujo nome está escrito na caixa de nome")
+LT("Saved Gears", "Gears guardados", "Gears salvos")
+LT("Side Stacking", "Apilado por el lado", "Empilhamento lateral")
+LT("When a block has the same size as an already built one and touches it, builds it on the side of that block so the size and properties are copied. Turns itself off if the server does not accept it", "Cuando un bloque tiene el mismo tamaño que uno ya construido y lo toca, lo construye sobre el lado de ese bloque para que se copien el tamaño y las propiedades. Se desactiva solo si el servidor no lo acepta", "Quando um bloco tem o mesmo tamanho de um já construído e encosta nele, constrói no lado desse bloco para copiar o tamanho e as propriedades. Se desativa sozinho se o servidor não aceitar")
+LT("Approach Shape Faces", "Acercarse a las caras del shape", "Aproximar-se das faces do shape")
+LT("Moves next to the face being shaped so long blocks never go out of reach", "Se mueve junto a la cara que se está modificando para que los bloques largos nunca queden fuera de alcance", "Move-se para junto da face que está sendo modificada para que blocos longos nunca fiquem fora de alcance")
+LT("Fling Detector", "Detector de fling", "Detector de fling")
+LT("Reports players moving too fast by sending ;noclip with their name in the chat", "Reporta a los jugadores que se mueven demasiado rápido enviando ;noclip con su nombre en el chat", "Reporta jogadores que se movem rápido demais enviando ;noclip com o nome deles no chat")
+LT("Fling Speed", "Velocidad de fling", "Velocidade de fling")
+LT("Speed in studs per second that counts as a fling", "Velocidad en studs por segundo que cuenta como fling", "Velocidade em studs por segundo que conta como fling")
 
 local LegacyLangFolder = "LegacyService"
 local LegacyLangFile = "LegacyService/Language.txt"
@@ -5411,6 +5436,54 @@ local Anti67 = NS:AddGroup({
 	Name = "Antis🛡",
 	Info = "Antis🛡",
 	Side = "Left"
+})
+
+local FlingState = { on = false, speed = 750, cooldowns = {}, conn = nil }
+
+Anti67:AddSlider({
+	Name = "Fling Speed",
+	Info = "Speed in studs per second that counts as a fling",
+	Min = 300,
+	Max = 3000,
+	Step = 10,
+	Default = 750,
+	Callback = function(value)
+		FlingState.speed = value
+	end
+})
+
+Anti67:AddToggle({
+	Name = "Fling Detector",
+	Info = "Reports players moving too fast by sending ;noclip with their name in the chat",
+	Default = false,
+	Callback = function(value)
+		FlingState.on = value
+		if FlingState.conn then
+			FlingState.conn:Disconnect()
+			FlingState.conn = nil
+		end
+		if not value then
+			return
+		end
+		local TextChatService = game:GetService("TextChatService")
+		FlingState.conn = game:GetService("RunService").Heartbeat:Connect(function()
+			local now = tick()
+			for _, plr in ipairs(game:GetService("Players"):GetPlayers()) do
+				local c = plr.Character
+				local hrp = c and c:FindFirstChild("HumanoidRootPart")
+				if hrp and hrp.AssemblyLinearVelocity.Magnitude > FlingState.speed then
+					local last = FlingState.cooldowns[plr.UserId]
+					if not last or now - last >= 5 then
+						FlingState.cooldowns[plr.UserId] = now
+						local channel = TextChatService.TextChannels:FindFirstChild("RBXGeneral")
+						if channel then
+							channel:SendAsync(";noclip " .. plr.Name)
+						end
+					end
+				end
+			end
+		end)
+	end
 })
 
 local Nostalgia67 = NS:AddGroup({
@@ -18079,6 +18152,62 @@ Building67:AddButton({
 	end
 })
 
+_AB.statusLabel = Building67:AddLabel("Auto Build: idle")
+_AB.bottomUp = true
+_AB.skipExisting = true
+_AB.verify = true
+_AB.sideStack = true
+_AB.shapeNear = true
+_AB.shapeReach = 9
+
+Building67:AddToggle({
+	Name = "Side Stacking",
+	Info = "When a block has the same size as an already built one and touches it, builds it on the side of that block so the size and properties are copied. Turns itself off if the server does not accept it",
+	Default = true,
+	Callback = function(value)
+		_AB.sideStack = value
+		_AB.sideBroken = false
+		_AB.sideFails = 0
+		_AB.sideBad = 0
+	end
+})
+
+Building67:AddToggle({
+	Name = "Approach Shape Faces",
+	Info = "Moves next to the face being shaped so long blocks never go out of reach",
+	Default = true,
+	Callback = function(value)
+		_AB.shapeNear = value
+	end
+})
+
+Building67:AddToggle({
+	Name = "Bottom-Up Order",
+	Info = "Builds the layers from the bottom up so every block has support",
+	Default = true,
+	Callback = function(value)
+		_AB.bottomUp = value
+	end
+})
+
+Building67:AddToggle({
+	Name = "Skip Existing Bricks",
+	Info = "Does not rebuild standard bricks that are already in place",
+	Default = true,
+	Callback = function(value)
+		_AB.skipExisting = value
+	end
+})
+
+Building67:AddToggle({
+	Name = "Verify and Repair",
+	Info = "After building, checks for missing standard bricks and places them again",
+	Default = true,
+	Callback = function(value)
+		_AB.verify = value
+	end
+})
+
 Building67:AddToggle({
 	Name = "Teleport While Building",
 	Default = true,
@@ -18341,6 +18470,129 @@ Gears67:AddButton({
 		end)
 	end
 })
+
+local GearStore = {
+	folder = "LegacyService",
+	file = "LegacyService/Gears.json",
+	list = {}
+}
+
+local function gearWrite()
+	local ok = false
+	pcall(function()
+		if not writefile then
+			return
+		end
+		if isfolder and not isfolder(GearStore.folder) and makefolder then
+			makefolder(GearStore.folder)
+		end
+		local out = {}
+		for _, g in ipairs(GearStore.list) do
+			out[#out + 1] = { name = g.name, id = g.id }
+		end
+		writefile(GearStore.file, game:GetService("HttpService"):JSONEncode(out))
+		ok = true
+	end)
+	return ok
+end
+
+local GearIdBox = Gears67:AddTextbox({
+	Placeholder = "Gear ID (e.g. 18474459)",
+	Info = "The gear ID that gets requested with ;Gear me"
+})
+
+local GearNameBox = Gears67:AddTextbox({
+	Placeholder = "Gear name",
+	Info = "The name shown on the button of the saved gear"
+})
+
+local GearStatus = Gears67:AddLabel("Gears: ready")
+
+local function gearAddButton(g)
+	g.btn = Gears67:AddButton({
+		Name = g.name,
+		Info = "Saved gear " .. g.id,
+		Callback = function()
+			pcall(function()
+				game:GetService("TextChatService").TextChannels.RBXGeneral:SendAsync(";Gear me " .. g.id)
+			end)
+		end
+	})
+end
+
+local function gearFind(name)
+	for i, g in ipairs(GearStore.list) do
+		if string.lower(g.name) == string.lower(name) then
+			return g, i
+		end
+	end
+	return nil
+end
+
+Gears67:AddButton({
+	Name = "Save Gear",
+	Info = "Saves the gear permanently with that name. It stays after running the script again",
+	Callback = function()
+		local id = tostring(GearIdBox:Get() or ""):gsub("^%s+", ""):gsub("%s+$", "")
+		local name = tostring(GearNameBox:Get() or ""):gsub("^%s+", ""):gsub("%s+$", "")
+		if id == "" or name == "" then
+			GearStatus:Set("Gears: write the gear ID and the name first")
+			return
+		end
+		local existing = gearFind(name)
+		if existing then
+			existing.id = id
+		else
+			local g = { name = name, id = id }
+			GearStore.list[#GearStore.list + 1] = g
+			gearAddButton(g)
+		end
+		if gearWrite() then
+			GearStatus:Set("Gears: saved " .. name)
+		else
+			GearStatus:Set("Gears: saved only for this session, writefile is not available")
+		end
+		GearIdBox:Set("")
+		GearNameBox:Set("")
+	end
+})
+
+Gears67:AddButton({
+	Name = "Delete Saved Gear",
+	Info = "Deletes the saved gear whose name is written in the name box",
+	Callback = function()
+		local name = tostring(GearNameBox:Get() or ""):gsub("^%s+", ""):gsub("%s+$", "")
+		local g, index = gearFind(name)
+		if not g then
+			GearStatus:Set("Gears: no saved gear with that name")
+			return
+		end
+		pcall(function()
+			if g.btn then
+				g.btn:Destroy()
+			end
+		end)
+		table.remove(GearStore.list, index)
+		gearWrite()
+		GearNameBox:Set("")
+		GearStatus:Set("Gears: deleted " .. name)
+	end
+})
+
+Gears67:AddSection("Saved Gears")
+
+pcall(function()
+	if isfile and isfile(GearStore.file) then
+		local data = game:GetService("HttpService"):JSONDecode(readfile(GearStore.file))
+		for _, e in ipairs(data) do
+			if type(e) == "table" and e.name and e.id then
+				local g = { name = tostring(e.name), id = tostring(e.id) }
+				GearStore.list[#GearStore.list + 1] = g
+				gearAddButton(g)
+			end
+		end
+	end
+end)
 
 Utils67:AddButton({
 	Name = "Copy Job ID",
@@ -18697,13 +18949,132 @@ function _AB.isSimilarBlock(block1, block2, tolerance)
 	return true
 end
 
+function _AB.sameProps(props, texture, color, origmaterial, sprays, anchored, collide, newSize)
+	if not props or not props.size or not newSize then return false end
+	if (props.size - newSize).Magnitude > 0.05 then return false end
+	if props.spray or (type(sprays) == "table" and #sprays > 0) then return false end
+	if props.texture ~= texture or props.orig ~= origmaterial then return false end
+	if props.anchored ~= anchored or props.collide ~= collide then return false end
+	if typeof(props.color) == "Color3" and typeof(color) == "Color3" then
+		return math.abs(props.color.R - color.R) + math.abs(props.color.G - color.G) + math.abs(props.color.B - color.B) < 0.01
+	end
+	return props.color == color
+end
+
+function _AB.tryHistoryStack(pos, bsizev3, color, standardNew)
+	local m = _AB.mult
+	local size = standardNew and Vector3.new(m, m, m) or bsizev3
+	local center = standardNew and pos or (pos + size / 2 - Vector3.new(0.5, 0.5, 0.5))
+	local best, bestScore
+	for i, hist in pairs(_AB.cubehistory) do
+		if hist == nil or hist.Parent == nil then
+			_AB.cubehistory[i] = nil
+		elseif (hist.Size - size).Magnitude < 0.05 then
+			local cf = hist.CFrame
+			if (cf.RightVector - Vector3.new(1, 0, 0)).Magnitude < 0.01 and (cf.UpVector - Vector3.new(0, 1, 0)).Magnitude < 0.01 then
+				for face, v in pairs(_AB.normalids) do
+					local neighbor = hist.Position + v[1] * hist.Size[v[2]]
+					if (neighbor - center).Magnitude < 0.15 then
+						local score = 0
+						if typeof(color) == "Color3" then
+							local d = math.abs(hist.Color.R - color.R) + math.abs(hist.Color.G - color.G) + math.abs(hist.Color.B - color.B)
+							if d < 0.02 then score = 1 end
+						end
+						if not best or score > bestScore then
+							best = { face = face, part = hist, hit = hist.Position + v[1] * hist.Size[v[2]] / 2 }
+							bestScore = score
+						end
+					end
+				end
+			end
+		end
+	end
+	if not best then return false end
+
+	local function note(text)
+		pcall(function()
+			if _AB.statusLabel then
+				_AB.statusLabel:Set(text)
+			end
+		end)
+	end
+
+	local sideArgs = {best.part, best.face, best.hit, "normal"}
+	_AB.built = false
+	_AB.childcube = nil
+
+	for _ = 1, 5 do
+		if _AB.stopped or not best.part.Parent then break end
+		if _AB.tp and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+			LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(best.hit + Vector3.new(0, 6, 0))
+		end
+		if LocalPlayer.Character and not LocalPlayer.Character:FindFirstChild("Build") and LocalPlayer.Backpack and LocalPlayer.Backpack:FindFirstChild("Build") then
+			LocalPlayer.Backpack.Build.Parent = LocalPlayer.Character
+		end
+		if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Build") then
+			pcall(function()
+				local ev = LocalPlayer.Character.Build:FindFirstChild("origevent")
+					and LocalPlayer.Character.Build.origevent:Invoke(unpack(sideArgs))
+					or LocalPlayer.Character.Build.Script.Event:FireServer(unpack(sideArgs))
+			end)
+		end
+		local t0 = tick()
+		repeat
+			task.wait(0.02)
+		until (_AB.built and _AB.childcube) or _AB.stopped or tick() - t0 > 0.2
+		if _AB.childcube then break end
+	end
+
+	if _AB.childcube then
+		if (_AB.childcube.Position - center).Magnitude <= 0.8 and (_AB.childcube.Size - size).Magnitude <= 0.2 then
+			_AB.sideFails = 0
+			_AB.sideBad = 0
+			return true
+		end
+		_AB.sideBad = (_AB.sideBad or 0) + 1
+		if _AB.sideBad >= 2 then
+			_AB.sideBroken = true
+			note("Auto Build: side stacking off, the server placed the block elsewhere")
+		end
+		_AB.childcube = nil
+		_AB.built = false
+		return false
+	end
+
+	_AB.sideFails = (_AB.sideFails or 0) + 1
+	if _AB.sideFails >= 3 then
+		_AB.sideBroken = true
+		note("Auto Build: side stacking off, the server did not answer")
+	end
+	return false
+end
+
+function _AB.nearFace(face)
+	if _AB.shapeNear == false or not _AB.tp then return end
+	local cube = _AB.childcube
+	local char = LocalPlayer.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if not (cube and cube.Parent and hrp) then return end
+	local cf = cube.CFrame
+	local n = Vector3.FromNormalId(face)
+	local worldN = cf:VectorToWorldSpace(n)
+	local half = (n.X ~= 0 and cube.Size.X or (n.Y ~= 0 and cube.Size.Y or cube.Size.Z)) / 2
+	local faceCenter = cf.Position + worldN * half
+	if (hrp.Position - faceCenter).Magnitude > (_AB.shapeReach or 9) then
+		hrp.CFrame = CFrame.new(faceCenter + worldN * 4)
+		hrp.AssemblyLinearVelocity = Vector3.zero
+	end
+end
+
 function _AB.buildblock(pos,texture,color,bsize,bsizev3,premadebuild,origmaterial,sprays,anchored,collide)
 	task.wait(0.001)
 	if anchored == nil then anchored = true end
 	if collide == nil then collide = true end
 	
 	local stackBlock = _AB.getStackableBlock()
-	local isIdentical = stackBlock and _AB.isSimilarBlock(stackBlock, stackBlock, 0.1)
+	local standardNew = bsizev3 == nil or (bsizev3.X == _AB.mult and bsizev3.Y == _AB.mult and bsizev3.Z == _AB.mult)
+	local newSize = standardNew and Vector3.new(_AB.mult, _AB.mult, _AB.mult) or bsizev3
+	local isIdentical = stackBlock and _AB.sameProps(_AB.lastProps, texture, color, origmaterial, sprays, anchored, collide, newSize)
 	local isStackable = _AB.isAdjacentBlock(pos, stackBlock)
 	
 	pcall(function()
@@ -18738,11 +19109,17 @@ function _AB.buildblock(pos,texture,color,bsize,bsizev3,premadebuild,origmateria
 		[4] = bsize or "normal"
 	}
 	
-	_AB.built = false
 	local attempts = 0
 	local maxAttempts = isIdentical and 12 or (isStackable and 50 or 100)
 	local waitTime = isIdentical and 0.008 or (isStackable and 0.03 or 0.05)
 	
+	local placedViaSide = false
+	if _AB.sideStack ~= false and not _AB.sideBroken then
+		placedViaSide = _AB.tryHistoryStack(pos, bsizev3, color, standardNew)
+	end
+	
+	if not placedViaSide then
+	_AB.built = false
 	repeat
 		attempts = attempts + 1
 		
@@ -18765,6 +19142,7 @@ function _AB.buildblock(pos,texture,color,bsize,bsizev3,premadebuild,origmateria
 		task.wait(waitTime)
 		
 	until (_AB.built and _AB.childcube) or _AB.stopped or _AB.skipblock or attempts > maxAttempts
+	end
 	
 	if _AB.childcube then
 		_AB.updateBlockCache(_AB.childcube)
@@ -18828,7 +19206,13 @@ function _AB.buildblock(pos,texture,color,bsize,bsizev3,premadebuild,origmateria
 		local paintPos = (_AB.childcube and _AB.childcube.Position + _AB.childcube.Size/2) or pos
 		
 		local paintExists = LocalPlayer.Backpack:FindFirstChild("Paint") or LocalPlayer.Character:FindFirstChild("Paint")
-		if paintExists then
+		local targetMat = nil
+		if origmaterial then
+			pcall(function()
+				targetMat = Enum.Material[origmaterial]
+			end)
+		end
+		if paintExists and not (targetMat and _AB.childcube.Material == targetMat) then
 			local textureArgs = {
 				[1] = _AB.childcube,
 				[2] = Enum.NormalId.Top,
@@ -18872,7 +19256,7 @@ function _AB.buildblock(pos,texture,color,bsize,bsizev3,premadebuild,origmateria
 				
 				task.wait(isIdentical and 0.04 or 0.08)
 				
-			until not _AB.childcube or not _AB.childcube.Parent or _AB.stopped or _AB.skipblock or attempts > maxMatAttempts
+			until not _AB.childcube or not _AB.childcube.Parent or _AB.stopped or _AB.skipblock or attempts > maxMatAttempts or (targetMat and _AB.childcube.Material == targetMat)
 		end
 	end
 	
@@ -18891,6 +19275,7 @@ function _AB.buildblock(pos,texture,color,bsize,bsizev3,premadebuild,origmateria
 				args[4] = nil
 				if _AB.childcube then
 					args[3] = pos
+					_AB.nearFace(Enum.NormalId.Right)
 					if _AB.childcube.Size.X > bsizev3.X then
 						args[4] = "decrease"
 					elseif _AB.childcube.Size.X < bsizev3.X then
@@ -18913,6 +19298,7 @@ function _AB.buildblock(pos,texture,color,bsize,bsizev3,premadebuild,origmateria
 				if _AB.childcube then
 					args[2] = Enum.NormalId.Top
 					args[3] = pos
+					_AB.nearFace(Enum.NormalId.Top)
 					if _AB.childcube.Size.Y > bsizev3.Y then
 						args[4] = "decrease"
 					elseif _AB.childcube.Size.Y < bsizev3.Y then
@@ -18935,6 +19321,7 @@ function _AB.buildblock(pos,texture,color,bsize,bsizev3,premadebuild,origmateria
 				if _AB.childcube then
 					args[2] = Enum.NormalId.Back
 					args[3] = pos
+					_AB.nearFace(Enum.NormalId.Back)
 					if _AB.childcube.Size.Z > bsizev3.Z then
 						args[4] = "decrease"
 					elseif _AB.childcube.Size.Z < bsizev3.Z then
@@ -18947,6 +19334,20 @@ function _AB.buildblock(pos,texture,color,bsize,bsizev3,premadebuild,origmateria
 				task.wait(_AB.resizewait)
 			until args[4] == nil or (args[4] == "decrease" and _AB.childcube and _AB.childcube.Size.Z <= 1) or (_AB.childcube and _AB.childcube.Size.Z == bsizev3.Z) or _AB.stopped == true or _AB.skipblock == true or not _AB.childcube or c > (bsizev3.Z*3)/_AB.resizewait
 		end
+	end
+	
+	if _AB.childcube and _AB.childcube.Parent and not _AB.skipblock then
+		_AB.lastProps = {
+			color = color,
+			texture = texture,
+			orig = origmaterial,
+			spray = type(sprays) == "table" and #sprays > 0,
+			anchored = anchored,
+			collide = collide,
+			size = newSize
+		}
+	else
+		_AB.lastProps = nil
 	end
 	
 	_AB.highlight.Adornee = nil
@@ -19248,6 +19649,11 @@ _AB.loadSelected = function(sk, sn, direct)
 	if not direct and (not _AB.selectedBuild or _AB.selectedBuild == "") then return end
 	
 	_AB.stopped = false
+	_AB.lastPlacedBlock = nil
+	_AB.lastProps = nil
+	_AB.sideBroken = false
+	_AB.sideFails = 0
+	_AB.sideBad = 0
 	
 	task.spawn(function()
 		local data = direct
@@ -19274,24 +19680,176 @@ _AB.loadSelected = function(sk, sn, direct)
 			last = math.floor(sk * #data / sn)
 		end
 		
+		local list = {}
 		for i = first, last do
-			local b = data[i]
-			if _AB.stopped then break end
-			
-			local posses = (b.p or b.pos)
-			local pos = Vector3.new(posses[1], posses[2], posses[3]) + _AB.offset
+			list[#list + 1] = data[i]
+		end
+
+		if _AB.bottomUp ~= false then
+			table.sort(list, function(a, b)
+				local pa, pb = a.p or a.pos, b.p or b.pos
+				if pa[2] ~= pb[2] then
+					return pa[2] < pb[2]
+				end
+				if pa[1] ~= pb[1] then
+					return pa[1] < pb[1]
+				end
+				return pa[3] < pb[3]
+			end)
+		end
+
+		local bricksRoot = workspace:FindFirstChild("Bricks")
+		local bricksFolder = bricksRoot and bricksRoot:FindFirstChild(LocalPlayer.Name)
+
+		local function setStatus(text)
+			if _AB.statusLabel then
+				_AB.statusLabel:Set(text)
+			end
+		end
+
+		local function checkable(b)
+			return not (b.s or b.size)
+		end
+
+		local function centerOf(b)
+			local posses = b.p or b.pos
+			return Vector3.new(posses[1], posses[2], posses[3]) + _AB.offset
+		end
+
+		local function scan()
+			local buckets = {}
+			if bricksFolder then
+				for _, obj in ipairs(bricksFolder:GetChildren()) do
+					if obj:IsA("BasePart") then
+						local p = obj.Position
+						local k = math.floor(p.X / 4) .. "," .. math.floor(p.Y / 4) .. "," .. math.floor(p.Z / 4)
+						local l = buckets[k]
+						if not l then
+							l = {}
+							buckets[k] = l
+						end
+						l[#l + 1] = p
+					end
+				end
+			end
+			return buckets
+		end
+
+		local function exists(buckets, c)
+			local bx, by, bz = math.floor(c.X / 4), math.floor(c.Y / 4), math.floor(c.Z / 4)
+			for dx = -1, 1 do
+				for dy = -1, 1 do
+					for dz = -1, 1 do
+						local l = buckets[(bx + dx) .. "," .. (by + dy) .. "," .. (bz + dz)]
+						if l then
+							for _, p in ipairs(l) do
+								if (p - c).Magnitude < 0.6 then
+									return true
+								end
+							end
+						end
+					end
+				end
+			end
+			return false
+		end
+
+		local function ensureChar()
+			local waited = 0
+			while not _AB.stopped do
+				local c = LocalPlayer.Character
+				local h = c and c:FindFirstChildOfClass("Humanoid")
+				if c and h and h.Health > 0 and c:FindFirstChild("HumanoidRootPart") then
+					char = c
+					local build = c:FindFirstChild("Build") or LocalPlayer.Backpack:FindFirstChild("Build")
+					if build and build.Parent ~= c then
+						build.Parent = c
+					end
+					return true
+				end
+				task.wait(0.5)
+				waited += 0.5
+				if waited > 30 then
+					return false
+				end
+			end
+			return false
+		end
+
+		local function place(b)
+			local pos = centerOf(b)
 			local color = Color3.fromRGB(table.unpack(b.c or b.color))
 			local bsize = nil
 			if b.s or b.size then
 				bsize = Vector3.new(table.unpack(b.s or b.size))
 			end
-			
+
 			if char and char:FindFirstChild("HumanoidRootPart") then
-				char.HumanoidRootPart.CFrame = CFrame.new(pos + Vector3.new(0,3,0))
+				char.HumanoidRootPart.CFrame = CFrame.new(pos + Vector3.new(0, 3, 0))
 			end
-			
+
 			_AB.buildblock(pos, b.m or b.mat, color, nil, bsize, nil, b.o or b.origmat, b.sp or b.sprayed, b.a or b.anchored, b.cc or b.collide)
 			task.wait(_AB.buildSpeed)
+		end
+
+		local total = #list
+		local done = 0
+		local existing = (_AB.skipExisting ~= false) and scan() or nil
+
+		for _, b in ipairs(list) do
+			if _AB.stopped then
+				break
+			end
+			if not ensureChar() then
+				break
+			end
+			if not (existing and checkable(b) and exists(existing, centerOf(b))) then
+				place(b)
+			end
+			done += 1
+			if done % 5 == 0 or done == total then
+				setStatus("Auto Build: " .. done .. "/" .. total)
+			end
+		end
+
+		local missingCount = 0
+
+		if not _AB.stopped and _AB.verify ~= false and bricksFolder then
+			for round = 1, 3 do
+				task.wait(0.8)
+				if _AB.stopped then
+					break
+				end
+
+				local current = scan()
+				local missing = {}
+				for _, b in ipairs(list) do
+					if checkable(b) and not exists(current, centerOf(b)) then
+						missing[#missing + 1] = b
+					end
+				end
+
+				missingCount = #missing
+				if missingCount == 0 or round == 3 then
+					break
+				end
+
+				setStatus("Auto Build: fixing " .. missingCount .. " missing")
+				for _, b in ipairs(missing) do
+					if _AB.stopped or not ensureChar() then
+						break
+					end
+					place(b)
+				end
+			end
+		end
+
+		if _AB.stopped then
+			setStatus("Auto Build: stopped")
+		elseif missingCount > 0 then
+			setStatus("Auto Build: done, " .. missingCount .. " missing")
+		else
+			setStatus("Auto Build: done")
 		end
 	end)
 end
