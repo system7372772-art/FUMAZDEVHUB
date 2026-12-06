@@ -975,6 +975,12 @@ LT("Switches to the previous saved canvas", "Cambia al canvas guardado anterior"
 end)
 __x(function()
 LT("Paint Method", "Método de pintura", "Método de pintura")
+LT("Paint tool with teleport", "Paint tool con teletransporte", "Paint tool com teletransporte")LT("Paint method: ", "Método de pintura: ", "Método de pintura: ")
+
+LT("PaintBucket", "PaintBucket", "PaintBucket")
+LT("Paint aura (range, no teleport per brick)", "Aura de pintura (rango, sin teletransporte por brick)", "Aura de pintura (alcance, sem teletransporte por brick)")
+LT("Paint 200+ studs (no teleport, works from anywhere)", "Pintar a 200+ studs (sin teletransporte, funciona desde cualquier lugar)", "Pintar a 200+ studs (sem teletransporte, funciona de qualquer lugar)")
+LT("Cycles between the Paint tool with teleport, the PaintBucket remote, the Paint aura and Paint 200+ studs (paints the whole canvas from anywhere, no range limit)", "Alterna entre el Paint tool con teletransporte, el remote de PaintBucket, el aura de pintura y Pintar a 200+ studs (pinta todo el canvas desde cualquier lugar, sin límite de alcance)", "Alterna entre a Paint tool com teletransporte, o remote do PaintBucket, a aura de pintura e Pintar a 200+ studs (pinta todo o canvas de qualquer lugar, sem limite de alcance)")
 end)
 __x(function()
 LT("Cycles between the Paint tool with teleport, the PaintBucket remote and the Paint aura (stands within range, no teleport per brick)", "Alterna entre el Paint tool con teletransporte, el remote de PaintBucket y el aura de pintura (se queda dentro del rango, sin teletransportarse por cada brick)", "Alterna entre a Paint tool com teleporte, o remote do PaintBucket e a aura de pintura (fica dentro do alcance, sem teleportar a cada brick)")
@@ -16746,6 +16752,34 @@ root.Anchored = false
 end
 end
 end)
+__x(function()
+CP.paintFar = function(root, event, list, label)
+local total = #list
+local done = 0
+local MAX_ATTEMPTS = 4
+for _, item in ipairs(list) do
+if not CP.painting or not root.Parent or not item.brick.Parent then
+break
+end
+local attempt = 0
+local ok = false
+repeat
+attempt += 1
+event:FireServer(item.brick, Enum.NormalId.Back, root.Position, "color", item.color, "smooth", "")
+CP.tries[item.k] = (CP.tries[item.k] or 0) + 1
+task.wait(0.05)
+ok = item.brick.Parent and CPSame(item.brick.Color, item.color)
+until ok or attempt >= MAX_ATTEMPTS or not CP.painting or not root.Parent or not item.brick.Parent
+if ok then
+CP.painted[item.k] = item.color
+end
+done += 1
+if done % 5 == 0 then
+PaintStatus:Set(CPFrameTag() .. label .. " " .. done .. "/" .. total)
+end
+end
+end
+end)
 local function CPRun(white, play)
 CP.white = false
 if not CPPrepare(white) then
@@ -16757,7 +16791,8 @@ local lp = game:GetService("Players").LocalPlayer
 local char = lp.Character
 local root = char and char:FindFirstChild("HumanoidRootPart")
 local useAura = CP.method == "aura"
-local useTool = CP.method == "tool" or useAura
+local useFar = CP.method == "far"
+local useTool = CP.method == "tool" or useAura or useFar
 local toolName = useTool and "Paint" or "PaintBucket"
 local tool = (char and char:FindFirstChild(toolName))
 or lp.Backpack:FindFirstChild(toolName)
@@ -16792,6 +16827,8 @@ CP.white = white == true
 local function paintList(list, label)
 if useAura then
 CP.paintAura(root, remote, list, label)
+elseif useFar then
+CP.paintFar(root, remote, list, label)
 else
 CPPaintTP(root, remote, list, label)
 end
@@ -16841,16 +16878,17 @@ end
 __x(function()
 Canvas:AddButton({
 Name = "Paint Method",
-Info = "Cycles between the Paint tool with teleport, the PaintBucket remote and the Paint aura (stands within range, no teleport per brick)",
+Info = "Cycles between the Paint tool with teleport, the PaintBucket remote, the Paint aura and Paint 200+ studs (paints the whole canvas from anywhere, no range limit)",
 Callback = function()
-local nextMethod = { tool = "bucket", bucket = "aura", aura = "tool" }
+local nextMethod = { tool = "bucket", bucket = "aura", aura = "far", far = "tool" }
 local names = {
 tool = "Paint tool with teleport",
 bucket = "PaintBucket",
 aura = "Paint aura (range, no teleport per brick)",
+far = "Paint 200+ studs (no teleport, works from anywhere)",
 }
 CP.method = nextMethod[CP.method] or "tool"
-PaintStatus:Set("Paint method: " .. names[CP.method])
+PaintStatus:Set(Lt("Paint method: ") .. Lt(names[CP.method]))
 end
 })
 end)
