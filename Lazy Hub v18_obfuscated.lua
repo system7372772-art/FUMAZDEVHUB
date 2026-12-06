@@ -1842,6 +1842,8 @@ LT("Gears🚧", "Gears🚧", "Gears🚧")
 end)
 __x(function()
 LT("Utils⛏️", "Utilidades⛏️", "Utilidades⛏️")
+LT("Auto Rejoin", "Reingreso automático", "Reentrada automática")
+LT("Rejoins this server if a teleport fails (kick, crash or connection loss)", "Vuelve a entrar a este servidor si un teletransporte falla (kick, crash o caída de conexión)", "Reentra neste servidor se um teletransporte falhar (kick, crash ou queda de conexão)")
 end)
 __x(function()
 LT("Utilidades⛏️", "Utilidades⛏️", "Utilidades⛏️")
@@ -6201,6 +6203,35 @@ Utils67 = NS:AddGroup({
 Name = "Utils⛏️",
 Info = "Utilidades⛏️",
 Side = "Right"
+})
+end)
+__x(function()
+local TeleportService = game:GetService("TeleportService")
+local autoRejoinConn = nil
+
+local function setupAutoRejoin(value)
+	if autoRejoinConn then
+		autoRejoinConn:Disconnect()
+		autoRejoinConn = nil
+	end
+	if value then
+		autoRejoinConn = LocalPlayer.OnTeleport:Connect(function(state)
+			if state == Enum.TeleportState.Failed then
+				pcall(function()
+					TeleportService:Teleport(game.PlaceId)
+				end)
+			end
+		end)
+	end
+end
+
+Utils67:AddToggle({
+	Name = "Auto Rejoin",
+	Info = "Rejoins this server if a teleport fails (kick, crash or connection loss)",
+	Default = false,
+	Callback = function(value)
+		setupAutoRejoin(value)
+	end
 })
 end)
 __x(function()
@@ -19438,7 +19469,7 @@ Rainbow = {
 includeTerrain = function()
 return rainbowTerrain
 end,
-fire = function(block)
+fire = function(block, hrp)
 local color = Color3.fromHSV((tick() * 0.2 + block.Position.X * 0.01) % 1, 1, 1)
 local bucket = getBucketRemote()
 if bucket then
@@ -19449,7 +19480,7 @@ return
 end
 local event = getPaintEvent()
 if event then
-event:FireServer(block, Enum.NormalId.Top, block.Position, "color", color, "", "")
+event:FireServer(block, Enum.NormalId.Top, hrp.Position, "color", color, "", "")
 end
 end,
 },
@@ -19457,13 +19488,13 @@ Toxic = {
 includeTerrain = function()
 return false
 end,
-fire = function(block)
+fire = function(block, hrp)
 if onCooldown(block, 4) then
 return
 end
 local event = getPaintEvent()
 if event then
-event:FireServer(block, Enum.NormalId.Top, block.Position, "material", Color3.new(0, 0, 0), "toxic", "")
+event:FireServer(block, Enum.NormalId.Top, hrp.Position, "material", Color3.new(0, 0, 0), "toxic", "")
 end
 end,
 },
@@ -19471,13 +19502,13 @@ Anchor = {
 includeTerrain = function()
 return false
 end,
-fire = function(block)
+fire = function(block, hrp)
 if block.Anchored or onCooldown(block, 2) then
 return
 end
 local event = getPaintEvent()
 if event then
-event:FireServer(block, Enum.NormalId.Top, block.Position, "material", nil, "anchor", "")
+event:FireServer(block, Enum.NormalId.Top, hrp.Position, "material", nil, "anchor", "")
 end
 end,
 },
@@ -19485,13 +19516,13 @@ Unanchor = {
 includeTerrain = function()
 return false
 end,
-fire = function(block)
+fire = function(block, hrp)
 if not block.Anchored or onCooldown(block, 2) then
 return
 end
 local event = getPaintEvent()
 if event then
-event:FireServer(block, Enum.NormalId.Top, block.Position, "material", nil, "anchor", "")
+event:FireServer(block, Enum.NormalId.Top, hrp.Position, "material", nil, "anchor", "")
 end
 end,
 },
@@ -19531,7 +19562,7 @@ local block = queue[index]
 index = index + 1
 allowance = allowance - 1
 if block and block.Parent then
-pcall(definition.fire, block)
+pcall(definition.fire, block, hrp)
 end
 end
 end)
@@ -19566,7 +19597,7 @@ Auras67:AddSlider({
 Name = "Aura Range",
 Info = "Cube radius around you affected by the auras",
 Min = 5,
-Max = 250,
+Max = 500,
 Default = 150,
 Callback = function(value)
 range = math.floor(value)
