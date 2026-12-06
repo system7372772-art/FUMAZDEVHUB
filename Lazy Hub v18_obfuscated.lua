@@ -1842,6 +1842,7 @@ LT("Gears🚧", "Gears🚧", "Gears🚧")
 end)
 __x(function()
 LT("Utils⛏️", "Utilidades⛏️", "Utilidades⛏️")
+LT("Search...", "Buscar...", "Pesquisar...")
 LT("Auto Rejoin", "Reingreso automático", "Reentrada automática")
 LT("Rejoins this server if a teleport fails (kick, crash or connection loss)", "Vuelve a entrar a este servidor si un teletransporte falla (kick, crash o caída de conexión)", "Reentra neste servidor se um teletransporte falhar (kick, crash ou queda de conexão)")
 end)
@@ -2031,9 +2032,62 @@ local LangRegistry
 __x(function()
 LangRegistry = {}
 end)
-local function LReg(inst, field, key)
+local SearchIndex
+__x(function()
+SearchIndex = {}
+end)
+local GroupList
+__x(function()
+GroupList = {}
+end)
+local function LReg(inst, field, key, group)
 if inst and key then
 LangRegistry[#LangRegistry + 1] = { inst = inst, field = field, key = key }
+if group then
+SearchIndex[#SearchIndex + 1] = { inst = inst, field = field, key = key, group = group }
+end
+end
+end
+local function LRegGroup(frame, key)
+if frame and key then
+GroupList[#GroupList + 1] = { frame = frame, key = key }
+end
+end
+local function ApplySearch(query)
+query = tostring(query or ""):lower()
+if query == "" then
+for _, g in ipairs(GroupList) do
+pcall(function()
+if g.frame and g.frame.Parent then
+g.frame.Visible = true
+end
+end)
+end
+return
+end
+local matched = {}
+for _, g in ipairs(GroupList) do
+local titleText = tostring(Lt(g.key) or "")
+if titleText:lower():find(query, 1, true) then
+matched[g.frame] = true
+end
+end
+for _, e in ipairs(SearchIndex) do
+if not matched[e.group] then
+local ok, shown = pcall(function()
+return e.inst and e.inst[e.field]
+end)
+if ok and shown and tostring(shown):lower():find(query, 1, true) then
+matched[e.group] = true
+end
+end
+end
+for _, g in ipairs(GroupList) do
+pcall(function()
+if g.frame and g.frame.Parent then
+g.frame.Visible = matched[g.frame] == true
+end
+end)
 end
 end
 local function LApplyAll()
@@ -2334,7 +2388,7 @@ topFix.BackgroundColor3 = Library.Theme.Secondary
 topFix.BorderSizePixel = 0
 topFix.Parent = top
 local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1,0,1,0)
+title.Size = UDim2.new(1,-170,1,0)
 title.Position = UDim2.new(0,0,0,0)
 title.BackgroundTransparency = 1
 title.Text = options.Title or options.Name or "Library"
@@ -2343,6 +2397,31 @@ title.TextSize = 17
 title.Font = Enum.Font.Garamond
 title.TextXAlignment = Enum.TextXAlignment.Center
 title.Parent = top
+local searchBox = Instance.new("TextBox")
+searchBox.Name = "GlobalSearch"
+searchBox.Size = UDim2.new(0,150,0,26)
+searchBox.Position = UDim2.new(1,-160,0.5,-13)
+searchBox.BackgroundColor3 = Library.Theme.Background
+searchBox.BackgroundTransparency = 0.1
+searchBox.TextColor3 = Library.Theme.Text
+searchBox.PlaceholderText = Lt("Search...")
+searchBox.PlaceholderColor3 = Library.Theme.SubText
+searchBox.Font = Enum.Font.Garamond
+searchBox.TextSize = 14
+searchBox.ClearTextOnFocus = false
+searchBox.Text = ""
+searchBox.ZIndex = 5
+searchBox.Parent = top
+corner(searchBox,6)
+stroke(searchBox,Library.Theme.Border,1)
+local searchPad = Instance.new("UIPadding")
+searchPad.PaddingLeft = UDim.new(0,8)
+searchPad.PaddingRight = UDim.new(0,8)
+searchPad.Parent = searchBox
+searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+ApplySearch(searchBox.Text)
+end)
+LReg(searchBox, "PlaceholderText", "Search...")
 local tabs = Instance.new("ScrollingFrame")
 tabs.Name = "Tabs"
 tabs.Size = UDim2.new(0,120,1,-42)
@@ -4930,7 +5009,8 @@ groupTitle.Name = "Title"
 groupTitle.Size = UDim2.new(1,0,0,24)
 groupTitle.BackgroundTransparency = 1
 groupTitle.Text = Lt(config.Name)
-LReg(groupTitle, "Text", config.Name)
+LReg(groupTitle, "Text", config.Name, group)
+LRegGroup(group, config.Name)
 groupTitle.TextColor3 = Library.Theme.Text
 groupTitle.TextSize = 15
 groupTitle.Font = Enum.Font.Garamond
@@ -4943,7 +5023,7 @@ groupInfo.Name = "Info"
 groupInfo.Size = UDim2.new(1,0,0,16)
 groupInfo.BackgroundTransparency = 1
 groupInfo.Text = Lt(config.Info)
-LReg(groupInfo, "Text", config.Info)
+LReg(groupInfo, "Text", config.Info, group)
 groupInfo.TextColor3 = Library.Theme.SubText
 groupInfo.TextSize = 11
 groupInfo.Font = Enum.Font.Garamond
@@ -4968,7 +5048,7 @@ button.TextWrapped = true
 button.BackgroundColor3 = Library.Theme.Element
 local buttonNameKey = buttonConfig.Name or "Button"
 button.Text = Lt(buttonNameKey)
-LReg(button, "Text", buttonNameKey)
+LReg(button, "Text", buttonNameKey, group)
 button.TextColor3 = Library.Theme.Text
 button.TextSize = 14
 button.Font = Enum.Font.Garamond
@@ -4997,7 +5077,7 @@ label.Size = UDim2.new(1,0,0,25)
 label.BackgroundTransparency = 1
 local labelTextKey = tostring(text or "")
 label.Text = Lt(labelTextKey)
-LReg(label, "Text", labelTextKey)
+LReg(label, "Text", labelTextKey, group)
 label.TextColor3 = Library.Theme.SubText
 label.TextSize = 13
 label.Font = Enum.Font.Garamond
@@ -5016,7 +5096,7 @@ section.Size = UDim2.new(1,0,0,23)
 section.BackgroundTransparency = 1
 local sectionTextKey = tostring(text or "")
 section.Text = Lt(sectionTextKey)
-LReg(section, "Text", sectionTextKey)
+LReg(section, "Text", sectionTextKey, group)
 section.TextColor3 = Library.Theme.Text
 section.TextSize = 13
 section.Font = Enum.Font.Garamond
@@ -5041,7 +5121,7 @@ label.Position = UDim2.new(0,10,0,0)
 label.BackgroundTransparency = 1
 local toggleNameKey = toggleConfig.Name or "Toggle"
 label.Text = Lt(toggleNameKey)
-LReg(label, "Text", toggleNameKey)
+LReg(label, "Text", toggleNameKey, group)
 label.TextColor3 = Library.Theme.Text
 label.TextSize = 14
 label.Font = Enum.Font.Garamond
@@ -5134,7 +5214,7 @@ box.BorderSizePixel = 0
 box.Text = textboxConfig.Default or ""
 local placeholderKey = textboxConfig.Placeholder or "Text..."
 box.PlaceholderText = Lt(placeholderKey)
-LReg(box, "PlaceholderText", placeholderKey)
+LReg(box, "PlaceholderText", placeholderKey, group)
 box.PlaceholderColor3 = Library.Theme.SubText
 box.TextColor3 = Library.Theme.Text
 box.TextSize = 14
@@ -5184,7 +5264,7 @@ label.Position = UDim2.new(0,8,0,3)
 label.BackgroundTransparency = 1
 local sliderNameKey = sliderConfig.Name or "Slider"
 label.Text = Lt(sliderNameKey)
-LReg(label, "Text", sliderNameKey)
+LReg(label, "Text", sliderNameKey, group)
 label.TextColor3 = Library.Theme.Text
 label.TextSize = 13
 label.Font = Enum.Font.Garamond
