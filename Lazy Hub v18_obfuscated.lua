@@ -975,12 +975,10 @@ LT("Switches to the previous saved canvas", "Cambia al canvas guardado anterior"
 end)
 __x(function()
 LT("Paint Method", "Método de pintura", "Método de pintura")
-LT("Paint tool with teleport", "Paint tool con teletransporte", "Paint tool com teletransporte")LT("Paint method: ", "Método de pintura: ", "Método de pintura: ")
-
-LT("PaintBucket", "PaintBucket", "PaintBucket")
-LT("Paint aura (range, no teleport per brick)", "Aura de pintura (rango, sin teletransporte por brick)", "Aura de pintura (alcance, sem teletransporte por brick)")
-LT("Paint 200+ studs (no teleport, works from anywhere)", "Pintar a 200+ studs (sin teletransporte, funciona desde cualquier lugar)", "Pintar a 200+ studs (sem teletransporte, funciona de qualquer lugar)")
-LT("Cycles between the Paint tool with teleport, the PaintBucket remote, the Paint aura and Paint 200+ studs (paints the whole canvas from anywhere, no range limit)", "Alterna entre el Paint tool con teletransporte, el remote de PaintBucket, el aura de pintura y Pintar a 200+ studs (pinta todo el canvas desde cualquier lugar, sin límite de alcance)", "Alterna entre a Paint tool com teletransporte, o remote do PaintBucket, a aura de pintura e Pintar a 200+ studs (pinta todo o canvas de qualquer lugar, sem limite de alcance)")
+LT("Paint tool (bkit)", "Paint tool (bkit)", "Paint tool (bkit)")
+LT("Paint method: ", "Método de pintura: ", "Método de pintura: ")
+LT("PaintBucket gear", "Gear PaintBucket", "Gear PaintBucket")
+LT("Switches between the PaintBucket gear and the bkit Paint tool (paints from anywhere, verifying and repainting each block)", "Alterna entre el gear PaintBucket y el Paint tool del bkit (pinta desde cualquier lugar, verificando y repintando cada bloque)", "Alterna entre o gear PaintBucket e a Paint tool do bkit (pinta de qualquer lugar, verificando e repintando cada bloco)")
 end)
 __x(function()
 LT("Cycles between the Paint tool with teleport, the PaintBucket remote and the Paint aura (stands within range, no teleport per brick)", "Alterna entre el Paint tool con teletransporte, el remote de PaintBucket y el aura de pintura (se queda dentro del rango, sin teletransportarse por cada brick)", "Alterna entre a Paint tool com teleporte, o remote do PaintBucket e a aura de pintura (fica dentro do alcance, sem teleportar a cada brick)")
@@ -16667,91 +16665,6 @@ task.wait()
 end
 return done, total
 end
-local function CPPaintTP(root, event, list, label)
-local total = #list
-local done = 0
-root.Anchored = true
-for _, item in ipairs(list) do
-if not CP.painting or not root.Parent or not item.brick.Parent then
-break
-end
-local cf = item.brick.CFrame
-local face = cf:PointToWorldSpace(Vector3.new(0, 0, item.brick.Size.Z / 2))
-local normal = cf:VectorToWorldSpace(Vector3.new(0, 0, 1))
-root.CFrame = CFrame.new(face + normal * 3 + Vector3.new(0, 2, 0))
-root.AssemblyLinearVelocity = Vector3.zero
-root.AssemblyAngularVelocity = Vector3.zero
-task.wait(0.08)
-if not CP.painting then
-break
-end
-event:FireServer(item.brick, Enum.NormalId.Back, face, "color", item.color, "smooth", "")
-CP.tries[item.k] = (CP.tries[item.k] or 0) + 1
-done += 1
-if done % 5 == 0 then
-PaintStatus:Set(CPFrameTag() .. label .. " " .. done .. "/" .. total)
-end
-end
-if root.Parent then
-root.Anchored = false
-end
-end
-__x(function()
-CP.paintAura = function(root, event, list, label)
-local range = 170
-local normal = Vector3.new(0, 0, 1)
-if CP.rotation then
-normal = CP.rotation:VectorToWorldSpace(Vector3.new(0, 0, 1))
-end
-local total = #list
-local done = 0
-local index = 1
-root.Anchored = true
-while index <= total and CP.painting and root.Parent do
-local anchor = nil
-while index <= total and not anchor do
-if list[index].brick.Parent then
-anchor = list[index].brick.Position
-else
-index += 1
-end
-end
-if not anchor then
-break
-end
-root.CFrame = CFrame.new(anchor + normal * 6 + Vector3.new(0, 2, 0))
-root.AssemblyLinearVelocity = Vector3.zero
-root.AssemblyAngularVelocity = Vector3.zero
-task.wait(0.1)
-local painted = 0
-while index <= total and CP.painting and root.Parent do
-local item = list[index]
-if not item.brick.Parent then
-index += 1
-elseif (item.brick.Position - anchor).Magnitude > range then
-break
-else
-local face = item.brick.CFrame:PointToWorldSpace(Vector3.new(0, 0, item.brick.Size.Z / 2))
-task.wait(0.08)
-if not CP.painting or not root.Parent or not item.brick.Parent then
-break
-end
-event:FireServer(item.brick, Enum.NormalId.Back, face, "color", item.color, "smooth", "")
-CP.tries[item.k] = (CP.tries[item.k] or 0) + 1
-done += 1
-painted += 1
-index += 1
-if painted % 5 == 0 then
-PaintStatus:Set(CPFrameTag() .. label .. " " .. done .. "/" .. total)
-end
-end
-end
-end
-if root.Parent then
-root.Anchored = false
-end
-end
-end)
 __x(function()
 CP.paintFar = function(root, event, list, label)
 local total = #list
@@ -16790,9 +16703,7 @@ task.spawn(function()
 local lp = game:GetService("Players").LocalPlayer
 local char = lp.Character
 local root = char and char:FindFirstChild("HumanoidRootPart")
-local useAura = CP.method == "aura"
-local useFar = CP.method == "far"
-local useTool = CP.method == "tool" or useAura or useFar
+local useTool = CP.method == "tool"
 local toolName = useTool and "Paint" or "PaintBucket"
 local tool = (char and char:FindFirstChild(toolName))
 or lp.Backpack:FindFirstChild(toolName)
@@ -16825,13 +16736,7 @@ return
 end
 CP.white = white == true
 local function paintList(list, label)
-if useAura then
-CP.paintAura(root, remote, list, label)
-elseif useFar then
 CP.paintFar(root, remote, list, label)
-else
-CPPaintTP(root, remote, list, label)
-end
 end
 local loop = play and CP.frames and #CP.frames > 1
 local done, total, missing = 0, 0, 0
@@ -16878,14 +16783,12 @@ end
 __x(function()
 Canvas:AddButton({
 Name = "Paint Method",
-Info = "Cycles between the Paint tool with teleport, the PaintBucket remote, the Paint aura and Paint 200+ studs (paints the whole canvas from anywhere, no range limit)",
+Info = "Switches between the PaintBucket gear and the bkit Paint tool (paints from anywhere, verifying and repainting each block)",
 Callback = function()
-local nextMethod = { tool = "bucket", bucket = "aura", aura = "far", far = "tool" }
+local nextMethod = { tool = "bucket", bucket = "tool" }
 local names = {
-tool = "Paint tool with teleport",
-bucket = "PaintBucket",
-aura = "Paint aura (range, no teleport per brick)",
-far = "Paint 200+ studs (no teleport, works from anywhere)",
+tool = "Paint tool (bkit)",
+bucket = "PaintBucket gear",
 }
 CP.method = nextMethod[CP.method] or "tool"
 PaintStatus:Set(Lt("Paint method: ") .. Lt(names[CP.method]))
