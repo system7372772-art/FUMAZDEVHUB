@@ -912,6 +912,11 @@ LT("Crash machine using bkit", "Crash machine usando bkit", "Crash machine usand
 end)
 __x(function()
 LT("Clear Json", "Limpiar Json", "Limpar Json")
+LT("From Paste", "Desde el portapapeles", "Da área de transferência")
+LT("Uses the newest JSON copied to your clipboard directly, skipping the textbox so long JSON never gets cut off", "Usa directamente el JSON más reciente que copiaste, sin pasar por la casilla de texto, así nunca se corta por ser muy largo", "Usa diretamente o JSON mais recente que você copiou, sem passar pela caixa de texto, assim nunca é cortado por ser muito longo")
+LT("Search Roblox's marketplace for an image and tap it to turn it into pixel art and paste it into the JSON box automatically", "Busca una imagen en el marketplace de Roblox y tócala para convertirla en pixel art y pegarla automáticamente en la casilla de JSON", "Busque uma imagem no marketplace do Roblox e toque nela para transformá-la em pixel art e colá-la automaticamente na caixa de JSON")
+LT("Search failed, try again", "La búsqueda falló, intenta de nuevo", "A pesquisa falhou, tente novamente")
+LT("No results", "Sin resultados", "Sem resultados")
 end)
 __x(function()
 LT("Clears the JSON textbox", "Limpia el cuadro de texto del JSON", "Limpa a caixa de texto do JSON")
@@ -1267,6 +1272,10 @@ LT("Unlink all", "Desvincular todas", "Desvincular todas")
 end)
 __x(function()
 LT("TP alts", "TP alts", "TP alts")
+LT("Join Me (bring alts into this server)", "Que se unan a mí (traer alts a este servidor)", "Entrar comigo (trazer alts para este servidor)")
+LT("Copy Join Link (for mobile shortcuts)", "Copiar enlace para unirse (para atajos en celular)", "Copiar link para entrar (para atalhos no celular)")
+LT("Copies a roblox:// link that opens this game directly from your phone's home screen or an automation app", "Copia un enlace roblox:// que abre este juego directo desde la pantalla de inicio de tu celular o una app de automatización", "Copia um link roblox:// que abre este jogo direto da tela inicial do seu celular ou de um app de automação")
+LT("Teleports every linked alt into the exact server you are in right now, no manual joining needed", "Teletransporta a cada alt vinculada al servidor exacto en el que estás ahora, sin tener que unirlas a mano", "Teletransporta cada alt vinculada para o servidor exato em que você está agora, sem precisar entrar manualmente")
 end)
 __x(function()
 LT("Bring (bring alts to me)", "Traer (traer alts hacia mí)", "Trazer (trazer alts até mim)")
@@ -15197,7 +15206,14 @@ local PixelJson
 __x(function()
 PixelJson = Canvas:AddTextbox({
 Placeholder = "JSON here",
-Info = "Paste the JSON code from the pixel art website here"
+Info = "Paste the JSON code from the pixel art website here",
+Callback = function()
+if CP.settingOverride then
+CP.settingOverride = false
+else
+CP.overrideText = nil
+end
+end
 })
 end)
 __x(function()
@@ -15205,6 +15221,7 @@ Canvas:AddButton({
 Name = "Clear Json",
 Info = "Clears the JSON textbox",
 Callback = function()
+CP.overrideText = nil
 PixelJson:Set("")
 end
 })
@@ -15212,6 +15229,32 @@ end)
 local PaintStatus
 __x(function()
 PaintStatus = Canvas:AddLabel("Paint: no saved canvas")
+end)
+__x(function()
+Canvas:AddButton({
+Name = "From Paste",
+Info = "Uses the newest JSON copied to your clipboard directly, skipping the textbox so long JSON never gets cut off",
+Callback = function()
+if not getclipboard then
+PaintStatus:Set("This executor has no getclipboard, paste manually")
+return
+end
+local ok, clip = pcall(getclipboard)
+if not ok or type(clip) ~= "string" then
+PaintStatus:Set("Could not read the clipboard")
+return
+end
+clip = clip:gsub("^%s+", ""):gsub("%s+$", "")
+if clip == "" then
+PaintStatus:Set("Clipboard is empty")
+return
+end
+CP.overrideText = clip
+CP.settingOverride = true
+PixelJson:Set("[Clipboard JSON loaded - " .. #clip .. " characters]")
+PaintStatus:Set("Loaded " .. #clip .. " characters from the clipboard")
+end
+})
 end)
 __x(function()
 CP.raw = {}
@@ -16564,7 +16607,7 @@ end
 if skipJson then
 return true
 end
-local text = PixelJson:Get():gsub("^%s+", ""):gsub("%s+$", "")
+local text = CP.overrideText or PixelJson:Get():gsub("^%s+", ""):gsub("%s+$", "")
 if text:sub(1, 1) ~= "{" and text ~= "" and isfile and isfile(text) then
 text = readfile(text)
 end
@@ -25232,6 +25275,21 @@ pcall(C.canvasStop)
 pcall(C.buildStop)
 end
 end
+H.joinme = function(a)
+local placeId = tonumber(a.placeId)
+local jobId = a.jobId
+if not placeId or not jobId or jobId == "" then
+return
+end
+if game.PlaceId == placeId and game.JobId == jobId then
+toast("Already in that server")
+return
+end
+toast("Joining the controller's server...")
+pcall(function()
+game:GetService("TeleportService"):TeleportToPlaceInstance(placeId, jobId, lp)
+end)
+end
 H.stop = function()
 trailToken += 1
 donateToken += 1
@@ -25428,6 +25486,28 @@ Callback = function(t) tpTarget = t end,
 AltGroup:AddButton({
 Name = "TP alts",
 Callback = function() sendAll("tp", function() return {target = tpTarget} end) end,
+})
+AltGroup:AddButton({
+Name = "Join Me (bring alts into this server)",
+Info = "Teleports every linked alt into the exact server you are in right now, no manual joining needed",
+Callback = function()
+sendAll("joinme", function()
+return { placeId = game.PlaceId, jobId = game.JobId }
+end)
+end,
+})
+AltGroup:AddButton({
+Name = "Copy Join Link (for mobile shortcuts)",
+Info = "Copies a roblox:// link that opens this game directly from your phone's home screen or an automation app",
+Callback = function()
+local link = "roblox://experiences/start?placeId=" .. tostring(game.PlaceId)
+pcall(function()
+if setclipboard then
+setclipboard(link)
+end
+end)
+toast("Copied: " .. link)
+end,
 })
 AltGroup:AddButton({
 Name = "Bring (bring alts to me)",
