@@ -24916,27 +24916,6 @@ setTheme("Medieval")
 end,
 })
 Themes67:AddButton({
-Name = "Aqua",
-Info = "Underwater look with bubbles, waves, light rays and glassy blue panels",
-Callback = function()
-setTheme("Aqua")
-end,
-})
-Themes67:AddButton({
-Name = "Retro",
-Info = "Neon purple and magenta with VHS scanlines, tracking bar, glitches and tape overlay",
-Callback = function()
-setTheme("Retro")
-end,
-})
-Themes67:AddButton({
-Name = "Wii",
-Info = "Clean white and sky blue glossy panels with soft rounded corners and floating light orbs",
-Callback = function()
-setTheme("Wii")
-end,
-})
-Themes67:AddButton({
 Name = "Dark Relax",
 Info = "Calm deep blue night mode with a slow aurora, twinkling stars, a soft moon and shooting stars",
 Callback = function()
@@ -24950,13 +24929,7 @@ Callback = function()
 setTheme("Cafeteria")
 end,
 })
-Themes67:AddButton({
-Name = "Realistic",
-Info = "Frosted graphite glass with rain droplets, bokeh lights, a light beam with dust and soft shadows",
-Callback = function()
-setTheme("Realistic")
-end,
-})
+
 end)
 end)
 local SkyboxOG
