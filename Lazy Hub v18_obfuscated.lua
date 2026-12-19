@@ -15288,6 +15288,7 @@ selected = nil,
 cellToBrick = {},
 vsBot = false,
 moved = {},
+enPassant = nil,
 }
 local LIGHT = Color3.fromRGB(235, 210, 160)
 local DARK = Color3.fromRGB(120, 80, 50)
@@ -15315,6 +15316,7 @@ Chess.turn = "w"
 Chess.selected = nil
 Chess.moved = { wk = false, wra = false, wrh = false, bk = false, bra = false, brh = false }
 Chess.pendingPromotion = nil
+Chess.enPassant = nil
 end
 resetBoard()
 local function cellColor(col, row)
@@ -15551,6 +15553,20 @@ r += dr
 end
 return true
 end
+local function isEnPassant(piece, c1, r1, c2, r2)
+if piece:sub(2, 2) ~= "p" then
+return false
+end
+local ep = Chess.enPassant
+if not ep or ep.col ~= c2 or ep.row ~= r2 then
+return false
+end
+local dir = piece:sub(1, 1) == "w" and -1 or 1
+if r2 - r1 ~= dir or math.abs(c2 - c1) ~= 1 then
+return false
+end
+return ep.color ~= piece:sub(1, 1)
+end
 local function legalShape(piece, c1, r1, c2, r2, capture)
 local kind = piece:sub(2, 2)
 local dc, dr = c2 - c1, r2 - r1
@@ -15632,7 +15648,7 @@ local target = Chess.board[r2][c2]
 if target and target:sub(1, 1) == color then
 return false
 end
-if not legalShape(piece, c1, r1, c2, r2, target ~= nil) then
+if not legalShape(piece, c1, r1, c2, r2, target ~= nil or isEnPassant(piece, c1, r1, c2, r2)) then
 return false
 end
 return simulateLegal(color, c1, r1, c2, r2)
@@ -15686,16 +15702,31 @@ end
 local function applyMove(c1, r1, c2, r2)
 local piece = Chess.board[r1][c1]
 local captured = Chess.board[r2][c2]
+local epCaptureCol, epCaptureRow
+if isEnPassant(piece, c1, r1, c2, r2) then
+local ep = Chess.enPassant
+epCaptureCol, epCaptureRow = ep.pawnCol, ep.pawnRow
+captured = Chess.board[epCaptureRow][epCaptureCol]
+Chess.board[epCaptureRow][epCaptureCol] = nil
+end
 Chess.board[r1][c1] = nil
 Chess.board[r2][c2] = piece
 Chess.selected = nil
 markMoved(piece, c1, r1)
 if captured then
-markMoved(captured, c2, r2)
+markMoved(captured, epCaptureCol or c2, epCaptureRow or r2)
+end
+if piece:sub(2, 2) == "p" and math.abs(r2 - r1) == 2 then
+Chess.enPassant = { col = c2, row = (r1 + r2) / 2, pawnCol = c2, pawnRow = r2, color = piece:sub(1, 1) }
+else
+Chess.enPassant = nil
 end
 Chess.turn = Chess.turn == "w" and "b" or "w"
 paintCell(c1, r1)
 paintCell(c2, r2)
+if epCaptureCol then
+paintCell(epCaptureCol, epCaptureRow)
+end
 return piece, captured
 end
 local function kingHomeRow(color)
@@ -15757,6 +15788,7 @@ end
 Chess.moved[color .. "k"] = true
 Chess.moved[color .. (side == "k" and "rh" or "ra")] = true
 Chess.selected = nil
+Chess.enPassant = nil
 Chess.turn = Chess.turn == "w" and "b" or "w"
 end
 local function tryCastle(color, c1, r1, c2, r2)
@@ -16002,7 +16034,7 @@ if target and target:sub(1, 1) == color then
 notify("That square has your own piece")
 return
 end
-if not legalShape(sel.piece, sel.col, sel.row, col, row, target ~= nil) then
+if not legalShape(sel.piece, sel.col, sel.row, col, row, target ~= nil or isEnPassant(sel.piece, sel.col, sel.row, col, row)) then
 notify("Illegal move for that piece")
 return
 end
