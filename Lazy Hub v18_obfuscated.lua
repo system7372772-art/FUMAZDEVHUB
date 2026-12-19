@@ -1891,6 +1891,20 @@ LT("Skybox🌌", "Skybox🌌", "Skybox🌌")
 end)
 __x(function()
 LT("Alt Manager🤖", "Gestor de Alts🤖", "Gerenciador de Alts🤖")
+LT("Chess (Canvas)", "Ajedrez (Canvas)", "Xadrez (Canvas)")
+LT("Play chess on an 8x8 Canvas using your body and chat commands", "Juega ajedrez en un Canvas de 8x8 usando tu cuerpo y comandos en el chat", "Jogue xadrez em um Canvas de 8x8 usando seu corpo e comandos no chat")
+LT("Join as White", "Unirse como Blancas", "Entrar como Brancas")
+LT("Registers you as the White player", "Te registra como el jugador de Blancas", "Registra você como o jogador das Brancas")
+LT("Join as Black", "Unirse como Negras", "Entrar como Pretas")
+LT("Registers you as the Black player", "Te registra como el jugador de Negras", "Registra você como o jogador das Pretas")
+LT("White player name (if controlling from another client)", "Nombre del jugador de Blancas (si controlas desde otro cliente)", "Nome do jogador das Brancas (se estiver controlando de outro cliente)")
+LT("Black player name (if controlling from another client)", "Nombre del jugador de Negras (si controlas desde otro cliente)", "Nome do jogador das Pretas (se estiver controlando de outro cliente)")
+LT("Set Players From Boxes", "Asignar jugadores desde las casillas", "Definir jogadores pelas caixas")
+LT("Use this on the host client to assign White/Black by username instead of joining yourself", "Usa esto en el cliente anfitrión para asignar Blancas/Negras por nombre de usuario en vez de unirte tú mismo", "Use isto no cliente anfitrião para atribuir Brancas/Pretas por nome de usuário em vez de entrar você mesmo")
+LT("Start Chess (needs an 8x8+ Canvas)", "Iniciar ajedrez (necesita Canvas 8x8 o más grande)", "Iniciar xadrez (precisa de Canvas 8x8 ou maior)")
+LT("Build and select a square canvas at least 8x8 first (Start Canvas, 30x30 or more makes the pieces much easier to see), then press this to turn it into a chessboard", "Primero construye y selecciona un canvas cuadrado de al menos 8x8 (Start Canvas, 30x30 o más hace que las piezas se vean mucho mejor), luego presiona esto para convertirlo en un tablero de ajedrez", "Primeiro construa e selecione um canvas quadrado de pelo menos 8x8 (Start Canvas, 30x30 ou mais faz as peças ficarem muito mais fáceis de ver), depois pressione isto para transformá-lo em um tabuleiro de xadrez")
+LT("Reset Board", "Reiniciar tablero", "Reiniciar tabuleiro")
+LT("Stop Chess", "Detener ajedrez", "Parar xadrez")
 end)
 __x(function()
 LT("Control your alts (they must accept the request)", "Controla tus alts (deben aceptar la solicitud)", "Controle suas alts (elas precisam aceitar o pedido)")
@@ -15257,6 +15271,904 @@ end
 })
 end)
 __x(function()
+local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
+local ChessGroup = NS:AddGroup({
+Name = "Chess (Canvas)",
+Info = "Play chess on an 8x8 Canvas using your body and chat commands",
+Side = "Right",
+})
+local Chess = {
+active = false,
+board = {},
+turn = "w",
+white = nil,
+black = nil,
+selected = nil,
+cellToBrick = {},
+vsBot = false,
+moved = {},
+}
+local LIGHT = Color3.fromRGB(235, 210, 160)
+local DARK = Color3.fromRGB(120, 80, 50)
+local HILITE = Color3.fromRGB(80, 200, 120)
+local WHITE_PIECE = Color3.fromRGB(255, 255, 255)
+local BLACK_PIECE = Color3.fromRGB(0, 0, 0)
+local PIECE_COLORS = setmetatable({}, {
+__index = function(_, key)
+return key:sub(1, 1) == "w" and WHITE_PIECE or BLACK_PIECE
+end,
+})
+local function resetBoard()
+local back = { "r", "n", "b", "q", "k", "b", "n", "r" }
+Chess.board = {}
+for row = 1, 8 do
+Chess.board[row] = {}
+end
+for col = 1, 8 do
+Chess.board[1][col] = "b" .. back[col]
+Chess.board[2][col] = "bp"
+Chess.board[7][col] = "wp"
+Chess.board[8][col] = "w" .. back[col]
+end
+Chess.turn = "w"
+Chess.selected = nil
+Chess.moved = { wk = false, wra = false, wrh = false, bk = false, bra = false, brh = false }
+Chess.pendingPromotion = nil
+end
+resetBoard()
+local function cellColor(col, row)
+local piece = Chess.board[row][col]
+if piece then
+return PIECE_COLORS[piece]
+end
+return (row + col) % 2 == 0 and LIGHT or DARK
+end
+local function notify(text)
+pcall(function()
+game:GetService("StarterGui"):SetCore("SendNotification", { Title = "Chess", Text = text, Duration = 5 })
+end)
+end
+local function chatSay(text)
+pcall(function()
+local tcs = game:GetService("TextChatService")
+local ch = tcs.TextChannels:FindFirstChild("RBXGeneral")
+if ch then
+ch:SendAsync("[Chess] " .. text)
+end
+end)
+end
+local function announce(text)
+notify(text)
+chatSay(text)
+end
+local function squareSize()
+return math.max(1, math.floor(CP.W / 8)), math.max(1, math.floor(CP.H / 8))
+end
+local PIECE_SPRITES = {
+	p = { "...##...", "..####..", "...##...", "..####..", ".######.", "..####..", ".######.", "########" },
+	r = { "#.##.##.", "########", ".######.", "..####..", "..####..", "..####..", ".######.", "########" },
+	n = { "...###..", "..####..", ".##.##..", "####.##.", "##..####", "##...##.", ".######.", "########" },
+	b = { "...##...", "..####..", "...##...", "..####..", "...##...", ".######.", "..####..", "########" },
+	q = { "#.#.#.#.", ".#.#.#..", "..####..", ".######.", ".######.", ".######.", "..####..", "########" },
+	k = { "...##...", "..####..", "...##...", ".######.", ".######.", ".######.", "..####..", "########" },
+}
+local function shapesEnabled()
+	local sw, sh = squareSize()
+	return sw >= 8 and sh >= 8
+end
+local function scanCells()
+Chess.cellToBrick = {}
+local lp = Players.LocalPlayer
+local root = workspace:FindFirstChild("Bricks")
+local folder = CP.folder or (root and root:FindFirstChild(lp.Name))
+if not folder then
+notify("workspace.Bricks." .. lp.Name .. " not found")
+return false
+end
+local inv = CP.rotation:Inverse()
+local g = CP.grid or 1
+local ax = -(CP.W - 1) / 2
+local ay = -(CP.H - 1) / 2
+local sw, sh = squareSize()
+local boardW, boardH = sw * 8, sh * 8
+local found = {}
+for _, obj in ipairs(CP.gather(folder, root)) do
+if obj:IsA("BasePart") then
+local rel = (inv * (obj.Position - CP.center)) / g
+local gx = math.round(rel.X - ax)
+local gy = math.round(rel.Y - ay)
+if gx >= 0 and gx < boardW and gy >= 0 and gy < boardH
+and math.abs(rel.X - ax - gx) < 0.3 and math.abs(rel.Y - ay - gy) < 0.3
+and math.abs(rel.Z * g) <= 0.45 then
+local col = math.floor(gx / sw)
+local row = math.floor(gy / sh)
+local lx = gx - col * sw
+local ly = gy - row * sh
+local key = col .. ":" .. row
+local list = Chess.cellToBrick[key]
+if not list then
+list = {}
+Chess.cellToBrick[key] = list
+end
+list[#list + 1] = { obj = obj, lx = lx, ly = ly }
+found[key] = true
+end
+end
+end
+local total = 0
+for _ in pairs(found) do
+total += 1
+end
+return total >= 64
+end
+local function getPaintRemote()
+local lp = Players.LocalPlayer
+local char = lp.Character
+local hrp = char and char:FindFirstChild("HumanoidRootPart")
+if not (char and hrp) then
+return nil, nil, nil
+end
+local useTool = CP.method ~= "bucket"
+local toolName = useTool and "Paint" or "PaintBucket"
+local tool = char:FindFirstChild(toolName) or lp.Backpack:FindFirstChild(toolName)
+if not tool then
+return nil, nil, nil
+end
+if tool.Parent ~= char then
+local hum = char:FindFirstChildOfClass("Humanoid")
+if hum then
+hum:EquipTool(tool)
+else
+tool.Parent = char
+end
+task.wait(0.4)
+end
+local remote
+if useTool then
+local sc = tool:WaitForChild("Script", 5)
+remote = sc and sc:WaitForChild("Event", 5)
+else
+local rem = tool:WaitForChild("Remotes", 5)
+remote = rem and rem:WaitForChild("ServerControls", 5)
+end
+return remote, hrp, useTool
+end
+local function paintItemsBucket(root, remote, items)
+local inflight = 0
+for _, item in ipairs(items) do
+if not root.Parent then
+break
+end
+while inflight >= 20 do
+task.wait()
+end
+inflight += 1
+task.spawn(function()
+pcall(function()
+remote:InvokeServer("PaintPart", {
+Part = item.brick,
+Color = item.color,
+Position = root.Position,
+CFrame = root.CFrame,
+})
+end)
+inflight -= 1
+end)
+end
+while inflight > 0 do
+task.wait()
+end
+end
+local function paintCell(col, row, overrideColor)
+local bricks = Chess.cellToBrick[(col - 1) .. ":" .. (row - 1)]
+if not bricks or #bricks == 0 then
+return
+end
+local remote, hrp, useTool = getPaintRemote()
+if not (remote and hrp) then
+return
+end
+local sw, sh = squareSize()
+local piece = Chess.board[row][col]
+local baseColor = (row + col) % 2 == 0 and LIGHT or DARK
+local useSprite = overrideColor == nil and piece ~= nil and shapesEnabled()
+local sprite = useSprite and PIECE_SPRITES[piece:sub(2, 2)]
+local fgColor = useSprite and PIECE_COLORS[piece]
+local items = {}
+for i, entry in ipairs(bricks) do
+if entry.obj.Parent then
+local color
+if overrideColor then
+color = overrideColor
+elseif useSprite and sprite then
+local sx = math.clamp(math.floor(entry.lx / sw * 8) + 1, 1, 8)
+local sy = math.clamp(8 - math.floor(entry.ly / sh * 8), 1, 8)
+local on = sprite[sy]:sub(sx, sx) == "#"
+color = on and fgColor or baseColor
+else
+color = piece and PIECE_COLORS[piece] or baseColor
+end
+items[#items + 1] = { brick = entry.obj, color = color, k = col .. ":" .. row .. ":" .. i }
+end
+end
+if #items == 0 then
+return
+end
+CP.painting = true
+if useTool then
+CP.paintFar(hrp, remote, items, "Chess")
+else
+paintItemsBucket(hrp, remote, items)
+end
+CP.painting = false
+end
+local function redrawBoard()
+for row = 1, 8 do
+for col = 1, 8 do
+paintCell(col, row)
+end
+end
+end
+local function cellOfCharacter(character)
+local hrp = character and character:FindFirstChild("HumanoidRootPart")
+if not hrp then
+return nil
+end
+local inv = CP.rotation:Inverse()
+local g = CP.grid or 1
+local ax = -(CP.W - 1) / 2
+local ay = -(CP.H - 1) / 2
+local sw, sh = squareSize()
+local rel = (inv * (hrp.Position - CP.center)) / g
+local gx = math.round(rel.X - ax)
+local gy = math.round(rel.Y - ay)
+if gx < 0 or gx >= sw * 8 or gy < 0 or gy >= sh * 8 then
+return nil
+end
+local col = math.floor(gx / sw) + 1
+local row = math.floor(gy / sh) + 1
+return col, row
+end
+local function colorOf(name)
+if Chess.white == name then
+return "w"
+elseif Chess.black == name then
+return "b"
+end
+return nil
+end
+local function pathClear(c1, r1, c2, r2)
+local dc = c2 > c1 and 1 or (c2 < c1 and -1 or 0)
+local dr = r2 > r1 and 1 or (r2 < r1 and -1 or 0)
+local c, r = c1 + dc, r1 + dr
+while c ~= c2 or r ~= r2 do
+if Chess.board[r][c] then
+return false
+end
+c += dc
+r += dr
+end
+return true
+end
+local function legalShape(piece, c1, r1, c2, r2, capture)
+local kind = piece:sub(2, 2)
+local dc, dr = c2 - c1, r2 - r1
+local adc, adr = math.abs(dc), math.abs(dr)
+if kind == "p" then
+local dir = piece:sub(1, 1) == "w" and -1 or 1
+local startRow = piece:sub(1, 1) == "w" and 7 or 2
+if dc == 0 and not capture then
+if dr == dir then
+return true
+end
+if r1 == startRow and dr == dir * 2 and not Chess.board[r1 + dir][c1] then
+return true
+end
+elseif adc == 1 and dr == dir and capture then
+return true
+end
+return false
+elseif kind == "n" then
+return (adc == 1 and adr == 2) or (adc == 2 and adr == 1)
+elseif kind == "b" then
+return adc == adr and adc > 0 and pathClear(c1, r1, c2, r2)
+elseif kind == "r" then
+return (dc == 0 or dr == 0) and (adc + adr > 0) and pathClear(c1, r1, c2, r2)
+elseif kind == "q" then
+return ((dc == 0 or dr == 0) or adc == adr) and (adc + adr > 0) and pathClear(c1, r1, c2, r2)
+elseif kind == "k" then
+return adc <= 1 and adr <= 1 and (adc + adr > 0)
+end
+return false
+end
+local BOT_NAME = "BOT"
+local function findKing(color)
+for r = 1, 8 do
+for c = 1, 8 do
+if Chess.board[r][c] == color .. "k" then
+return c, r
+end
+end
+end
+return nil
+end
+local function squareAttacked(col, row, byColor)
+for r1 = 1, 8 do
+for c1 = 1, 8 do
+local piece = Chess.board[r1][c1]
+if piece and piece:sub(1, 1) == byColor then
+if legalShape(piece, c1, r1, col, row, true) then
+return true
+end
+end
+end
+end
+return false
+end
+local function inCheck(color)
+local kc, kr = findKing(color)
+if not kc then
+return false
+end
+local enemy = color == "w" and "b" or "w"
+return squareAttacked(kc, kr, enemy)
+end
+local function simulateLegal(color, c1, r1, c2, r2)
+local piece = Chess.board[r1][c1]
+local captured = Chess.board[r2][c2]
+Chess.board[r1][c1] = nil
+Chess.board[r2][c2] = piece
+local stillInCheck = inCheck(color)
+Chess.board[r1][c1] = piece
+Chess.board[r2][c2] = captured
+return not stillInCheck
+end
+local function isLegalMove(piece, c1, r1, c2, r2, color)
+if c1 == c2 and r1 == r2 then
+return false
+end
+local target = Chess.board[r2][c2]
+if target and target:sub(1, 1) == color then
+return false
+end
+if not legalShape(piece, c1, r1, c2, r2, target ~= nil) then
+return false
+end
+return simulateLegal(color, c1, r1, c2, r2)
+end
+local function hasAnyLegalMove(color)
+for r1 = 1, 8 do
+for c1 = 1, 8 do
+local piece = Chess.board[r1][c1]
+if piece and piece:sub(1, 1) == color then
+for r2 = 1, 8 do
+for c2 = 1, 8 do
+if isLegalMove(piece, c1, r1, c2, r2, color) then
+return true
+end
+end
+end
+end
+end
+end
+return false
+end
+local function endOfTurnStatus(color)
+local inChk = inCheck(color)
+local anyMove = hasAnyLegalMove(color)
+if anyMove then
+if inChk then
+return "check"
+end
+return "normal"
+end
+if inChk then
+return "checkmate"
+end
+return "stalemate"
+end
+local function markMoved(piece, c1, r1)
+if piece == "wk" then
+Chess.moved.wk = true
+elseif piece == "bk" then
+Chess.moved.bk = true
+elseif piece == "wr" and r1 == 8 and c1 == 1 then
+Chess.moved.wra = true
+elseif piece == "wr" and r1 == 8 and c1 == 8 then
+Chess.moved.wrh = true
+elseif piece == "br" and r1 == 1 and c1 == 1 then
+Chess.moved.bra = true
+elseif piece == "br" and r1 == 1 and c1 == 8 then
+Chess.moved.brh = true
+end
+end
+local function applyMove(c1, r1, c2, r2)
+local piece = Chess.board[r1][c1]
+local captured = Chess.board[r2][c2]
+Chess.board[r1][c1] = nil
+Chess.board[r2][c2] = piece
+Chess.selected = nil
+markMoved(piece, c1, r1)
+if captured then
+markMoved(captured, c2, r2)
+end
+Chess.turn = Chess.turn == "w" and "b" or "w"
+paintCell(c1, r1)
+paintCell(c2, r2)
+return piece, captured
+end
+local function kingHomeRow(color)
+return color == "w" and 8 or 1
+end
+local function canCastle(color, side)
+local kkey = color .. "k"
+if Chess.moved[kkey] then
+return false
+end
+local rkey = color .. (side == "k" and "rh" or "ra")
+if Chess.moved[rkey] then
+return false
+end
+local row = kingHomeRow(color)
+local rookCol = side == "k" and 8 or 1
+local rookPiece = color .. "r"
+if Chess.board[row][rookCol] ~= rookPiece then
+return false
+end
+local emptyCols = side == "k" and { 6, 7 } or { 2, 3, 4 }
+for _, c in ipairs(emptyCols) do
+if Chess.board[row][c] then
+return false
+end
+end
+local enemy = color == "w" and "b" or "w"
+local pathCols = side == "k" and { 5, 6, 7 } or { 5, 4, 3 }
+for _, c in ipairs(pathCols) do
+if squareAttacked(c, row, enemy) then
+return false
+end
+end
+return true
+end
+local function doCastle(color, side)
+local row = kingHomeRow(color)
+local kingPiece = color .. "k"
+local rookPiece = color .. "r"
+if side == "k" then
+Chess.board[row][5] = nil
+Chess.board[row][7] = kingPiece
+Chess.board[row][8] = nil
+Chess.board[row][6] = rookPiece
+paintCell(5, row)
+paintCell(7, row)
+paintCell(8, row)
+paintCell(6, row)
+else
+Chess.board[row][5] = nil
+Chess.board[row][3] = kingPiece
+Chess.board[row][1] = nil
+Chess.board[row][4] = rookPiece
+paintCell(5, row)
+paintCell(3, row)
+paintCell(1, row)
+paintCell(4, row)
+end
+Chess.moved[color .. "k"] = true
+Chess.moved[color .. (side == "k" and "rh" or "ra")] = true
+Chess.selected = nil
+Chess.turn = Chess.turn == "w" and "b" or "w"
+end
+local function tryCastle(color, c1, r1, c2, r2)
+if Chess.board[r1][c1] ~= color .. "k" then
+return false
+end
+local row = kingHomeRow(color)
+if r1 ~= row or r2 ~= row or c1 ~= 5 then
+return false
+end
+if c2 == 7 and canCastle(color, "k") then
+doCastle(color, "k")
+return true
+elseif c2 == 3 and canCastle(color, "q") then
+doCastle(color, "q")
+return true
+end
+return false
+end
+local function checkWin(captured)
+if captured == "wk" then
+Chess.active = false
+announce("Black wins! The white king was captured")
+return true
+elseif captured == "bk" then
+Chess.active = false
+announce("White wins! The black king was captured")
+return true
+end
+return false
+end
+local function botMove()
+if not Chess.active or not Chess.vsBot then
+return
+end
+local botColor = Chess.turn
+if Chess.white ~= BOT_NAME and Chess.black ~= BOT_NAME then
+return
+end
+if (botColor == "w" and Chess.white ~= BOT_NAME) or (botColor == "b" and Chess.black ~= BOT_NAME) then
+return
+end
+local moves = {}
+local captures = {}
+for r1 = 1, 8 do
+for c1 = 1, 8 do
+local piece = Chess.board[r1][c1]
+if piece and piece:sub(1, 1) == botColor then
+for r2 = 1, 8 do
+for c2 = 1, 8 do
+if not (r1 == r2 and c1 == c2) then
+local target = Chess.board[r2][c2]
+if not (target and target:sub(1, 1) == botColor) then
+if isLegalMove(piece, c1, r1, c2, r2, botColor) then
+local move = { c1 = c1, r1 = r1, c2 = c2, r2 = r2 }
+moves[#moves + 1] = move
+if target then
+captures[#captures + 1] = move
+end
+end
+end
+end
+end
+end
+end
+end
+end
+if canCastle(botColor, "k") then
+moves[#moves + 1] = { castle = "k" }
+end
+if canCastle(botColor, "q") then
+moves[#moves + 1] = { castle = "q" }
+end
+local pool = #captures > 0 and captures or moves
+if #pool == 0 then
+local status = endOfTurnStatus(botColor)
+Chess.active = false
+if status == "stalemate" then
+announce("Stalemate, it's a draw")
+else
+announce("Checkmate! " .. (botColor == "w" and "Black" or "White") .. " wins")
+end
+return
+end
+local pick = pool[math.random(1, #pool)]
+local piece, captured, moveLabel
+if pick.castle then
+doCastle(botColor, pick.castle)
+piece = botColor .. "k"
+moveLabel = "castled " .. (pick.castle == "k" and "kingside" or "queenside")
+else
+piece, captured = applyMove(pick.c1, pick.r1, pick.c2, pick.r2)
+if checkWin(captured) then
+return
+end
+if (piece == "wp" and pick.r2 == 1) or (piece == "bp" and pick.r2 == 8) then
+Chess.board[pick.r2][pick.c2] = botColor .. "q"
+paintCell(pick.c2, pick.r2)
+moveLabel = "moved " .. piece .. " to " .. pick.c2 .. "," .. pick.r2 .. " and promoted to queen"
+else
+moveLabel = "moved " .. piece .. " to " .. pick.c2 .. "," .. pick.r2
+end
+end
+local status = endOfTurnStatus(Chess.turn)
+local sideName = Chess.turn == "w" and "White" or "Black"
+if status == "checkmate" then
+Chess.active = false
+announce(BOT_NAME .. " " .. moveLabel .. " - Checkmate! " .. (botColor == "w" and "White" or "Black") .. " wins")
+return
+elseif status == "stalemate" then
+Chess.active = false
+announce(BOT_NAME .. " " .. moveLabel .. " - Stalemate, it's a draw")
+return
+elseif status == "check" then
+announce(BOT_NAME .. " " .. moveLabel .. " - Check! " .. sideName .. " to move")
+else
+if moveLabel:find("castled") or moveLabel:find("promoted") then
+announce(BOT_NAME .. " " .. moveLabel .. " - " .. sideName .. " to move")
+else
+notify(BOT_NAME .. " " .. moveLabel .. " - " .. sideName .. " to move")
+end
+end
+if Chess.active and Chess.vsBot then
+local nextColor = Chess.turn
+if (nextColor == "w" and Chess.white == BOT_NAME) or (nextColor == "b" and Chess.black == BOT_NAME) then
+task.delay(1, botMove)
+end
+end
+end
+local function handleCommand(player, text)
+if not Chess.active then
+return
+end
+local color = colorOf(player.Name)
+if not color then
+return
+end
+local word = text:lower():gsub("^%s+", ""):gsub("%s+$", "")
+if Chess.pendingPromotion then
+local pend = Chess.pendingPromotion
+if player.Name ~= pend.owner then
+return
+end
+local letter = ({ queen = "q", rook = "r", bishop = "b", knight = "n", q = "q", r = "r", b = "b", n = "n" })[word]
+if not letter then
+notify("Promote to: queen, rook, bishop or knight")
+return
+end
+Chess.pendingPromotion = nil
+Chess.board[pend.row][pend.col] = pend.color .. letter
+paintCell(pend.col, pend.row)
+local status = endOfTurnStatus(Chess.turn)
+local sideName = Chess.turn == "w" and "White" or "Black"
+if status == "checkmate" then
+Chess.active = false
+announce(player.Name .. " promoted to " .. word .. " - Checkmate! " .. (pend.color == "w" and "White" or "Black") .. " wins")
+return
+elseif status == "stalemate" then
+Chess.active = false
+announce(player.Name .. " promoted to " .. word .. " - Stalemate, it's a draw")
+return
+elseif status == "check" then
+announce(player.Name .. " promoted to " .. word .. " - Check! " .. sideName .. " to move")
+else
+announce(player.Name .. " promoted to " .. word .. " - " .. sideName .. " to move")
+end
+if Chess.vsBot then
+local nextColor = Chess.turn
+if (nextColor == "w" and Chess.white == BOT_NAME) or (nextColor == "b" and Chess.black == BOT_NAME) then
+task.delay(1, botMove)
+end
+end
+return
+end
+if word == "deselect" then
+if Chess.selected then
+paintCell(Chess.selected.col, Chess.selected.row)
+Chess.selected = nil
+end
+notify(player.Name .. " deselected")
+return
+end
+if word == "select" then
+if color ~= Chess.turn then
+notify("Not your turn")
+return
+end
+local col, row = cellOfCharacter(player.Character)
+if not col then
+notify("Stand on the board first")
+return
+end
+local piece = Chess.board[row][col]
+if not piece or piece:sub(1, 1) ~= color then
+notify("No piece of yours there")
+return
+end
+Chess.selected = { col = col, row = row, piece = piece, owner = player.Name }
+paintCell(col, row, HILITE)
+notify(player.Name .. " selected " .. piece .. " at " .. col .. "," .. row)
+return
+end
+if word == "move" then
+if not Chess.selected or Chess.selected.owner ~= player.Name then
+notify("Select a piece first")
+return
+end
+local col, row = cellOfCharacter(player.Character)
+if not col then
+notify("Stand on the destination square")
+return
+end
+local sel = Chess.selected
+if col == sel.col and row == sel.row then
+notify("Already there, walk to another square")
+return
+end
+if sel.piece:sub(2, 2) == "k" and tryCastle(color, sel.col, sel.row, col, row) then
+local status = endOfTurnStatus(Chess.turn)
+local sideName = Chess.turn == "w" and "White" or "Black"
+local side = col == 7 and "kingside" or "queenside"
+if status == "checkmate" then
+Chess.active = false
+announce(player.Name .. " castled " .. side .. " - Checkmate! " .. (color == "w" and "White" or "Black") .. " wins")
+elseif status == "stalemate" then
+Chess.active = false
+announce(player.Name .. " castled " .. side .. " - Stalemate, it's a draw")
+elseif status == "check" then
+announce(player.Name .. " castled " .. side .. " - Check! " .. sideName .. " to move")
+else
+announce(player.Name .. " castled " .. side .. " - " .. sideName .. " to move")
+end
+if Chess.active and Chess.vsBot then
+local nextColor = Chess.turn
+if (nextColor == "w" and Chess.white == BOT_NAME) or (nextColor == "b" and Chess.black == BOT_NAME) then
+task.delay(1, botMove)
+end
+end
+return
+end
+local target = Chess.board[row][col]
+if target and target:sub(1, 1) == color then
+notify("That square has your own piece")
+return
+end
+if not legalShape(sel.piece, sel.col, sel.row, col, row, target ~= nil) then
+notify("Illegal move for that piece")
+return
+end
+if not simulateLegal(color, sel.col, sel.row, col, row) then
+notify("That move would leave your king in check")
+return
+end
+local movedPiece, captured = applyMove(sel.col, sel.row, col, row)
+if checkWin(captured) then
+return
+end
+if movedPiece == "wp" and row == 1 then
+Chess.pendingPromotion = { col = col, row = row, color = "w", owner = player.Name }
+announce(player.Name .. " - pawn reached the end! Say queen, rook, bishop or knight to promote")
+return
+elseif movedPiece == "bp" and row == 8 then
+Chess.pendingPromotion = { col = col, row = row, color = "b", owner = player.Name }
+announce(player.Name .. " - pawn reached the end! Say queen, rook, bishop or knight to promote")
+return
+end
+local status = endOfTurnStatus(Chess.turn)
+local sideName = Chess.turn == "w" and "White" or "Black"
+if status == "checkmate" then
+Chess.active = false
+announce(player.Name .. " moved " .. sel.piece .. " to " .. col .. "," .. row .. " - Checkmate! " .. (color == "w" and "White" or "Black") .. " wins")
+return
+elseif status == "stalemate" then
+Chess.active = false
+announce(player.Name .. " moved " .. sel.piece .. " to " .. col .. "," .. row .. " - Stalemate, it's a draw")
+return
+elseif status == "check" then
+announce(player.Name .. " moved " .. sel.piece .. " to " .. col .. "," .. row .. " - Check! " .. sideName .. " to move")
+else
+notify(player.Name .. " moved " .. sel.piece .. " to " .. col .. "," .. row .. " - " .. sideName .. " to move")
+end
+if Chess.vsBot then
+local nextColor = Chess.turn
+if (nextColor == "w" and Chess.white == BOT_NAME) or (nextColor == "b" and Chess.black == BOT_NAME) then
+task.delay(1, botMove)
+end
+end
+return
+end
+end
+local chatConns = {}
+local function hookPlayer(name)
+local player = Players:FindFirstChild(name)
+if not player then
+return
+end
+if chatConns[name] then
+chatConns[name]:Disconnect()
+end
+chatConns[name] = player.Chatted:Connect(function(msg)
+handleCommand(player, msg)
+end)
+end
+ChessGroup:AddButton({
+Name = "Join as White",
+Info = "Registers you as the White player",
+Callback = function()
+Chess.white = Players.LocalPlayer.Name
+hookPlayer(Chess.white)
+notify("You are White")
+end,
+})
+ChessGroup:AddButton({
+Name = "Join as Black",
+Info = "Registers you as the Black player",
+Callback = function()
+Chess.black = Players.LocalPlayer.Name
+hookPlayer(Chess.black)
+notify("You are Black")
+end,
+})
+local WhiteBox = ChessGroup:AddTextbox({
+Placeholder = "White player name (if controlling from another client)",
+})
+local BlackBox = ChessGroup:AddTextbox({
+Placeholder = "Black player name (if controlling from another client)",
+})
+ChessGroup:AddButton({
+Name = "Set Players From Boxes",
+Info = "Use this on the host client to assign White/Black by username instead of joining yourself",
+Callback = function()
+local w = WhiteBox:Get()
+local b = BlackBox:Get()
+if w ~= "" then
+Chess.white = w
+hookPlayer(w)
+end
+if b ~= "" then
+Chess.black = b
+hookPlayer(b)
+end
+notify("White: " .. tostring(Chess.white) .. " | Black: " .. tostring(Chess.black))
+end,
+})
+ChessGroup:AddButton({
+Name = "Start Chess (needs an 8x8+ Canvas)",
+Info = "Build and select a square canvas at least 8x8 first (Start Canvas, 30x30 or more makes the pieces much easier to see), then press this to turn it into a chessboard",
+Callback = function()
+if not (CP.center and CP.rotation) then
+notify("Start a canvas first")
+return
+end
+if CP.W < 8 or CP.H < 8 then
+notify("The current canvas is too small (it is " .. tostring(CP.W) .. "x" .. tostring(CP.H) .. ", needs at least 8x8)")
+return
+end
+if not scanCells() then
+notify("Could not find all 64 bricks, rescan the canvas and try again")
+return
+end
+if not Chess.white and not Chess.black then
+notify("Join as White or Black first (or fill the name boxes)")
+return
+end
+Chess.vsBot = false
+if not Chess.white then
+Chess.white = BOT_NAME
+Chess.vsBot = true
+elseif not Chess.black then
+Chess.black = BOT_NAME
+Chess.vsBot = true
+end
+resetBoard()
+Chess.active = true
+redrawBoard()
+if Chess.vsBot then
+announce("Chess started vs the bot - White to move. Say select / move / deselect in chat")
+else
+announce("Chess started - White to move. Say select / move / deselect in chat")
+end
+if Chess.vsBot and Chess.turn == "w" and Chess.white == BOT_NAME then
+task.delay(1, botMove)
+end
+end,
+})
+ChessGroup:AddButton({
+Name = "Reset Board",
+Callback = function()
+resetBoard()
+if Chess.active then
+redrawBoard()
+if Chess.vsBot and Chess.white == BOT_NAME then
+task.delay(1, botMove)
+end
+end
+announce("Board reset")
+end,
+})
+ChessGroup:AddButton({
+Name = "Stop Chess",
+Callback = function()
+Chess.active = false
+Chess.vsBot = false
+for _, conn in pairs(chatConns) do
+conn:Disconnect()
+end
+chatConns = {}
+announce("Chess stopped")
+end,
+})
+end)
+__x(function()
 CP.raw = {}
 end)
 __x(function()
@@ -24929,7 +25841,6 @@ Callback = function()
 setTheme("Cafeteria")
 end,
 })
-
 end)
 end)
 local SkyboxOG
