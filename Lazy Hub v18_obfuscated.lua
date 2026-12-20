@@ -1896,6 +1896,10 @@ LT("Play chess on an 8x8 Canvas using your body and chat commands", "Juega ajedr
 LT("Join as White", "Unirse como Blancas", "Entrar como Brancas")
 LT("Registers you as the White player", "Te registra como el jugador de Blancas", "Registra você como o jogador das Brancas")
 LT("Join as Black", "Unirse como Negras", "Entrar como Pretas")
+LT("Replace White with Bot", "Reemplazar Blancas con el bot", "Substituir Brancas pelo bot")
+LT("Hands control of White over to the bot, mid-game or before starting", "Le pasa el control de las Blancas al bot, a mitad de partida o antes de empezar", "Passa o controle das Brancas para o bot, no meio da partida ou antes de começar")
+LT("Replace Black with Bot", "Reemplazar Negras con el bot", "Substituir Pretas pelo bot")
+LT("Hands control of Black over to the bot, mid-game or before starting", "Le pasa el control de las Negras al bot, a mitad de partida o antes de empezar", "Passa o controle das Pretas para o bot, no meio da partida ou antes de começar")
 LT("Registers you as the Black player", "Te registra como el jugador de Negras", "Registra você como o jogador das Pretas")
 LT("White player name (if controlling from another client)", "Nombre del jugador de Blancas (si controlas desde otro cliente)", "Nome do jogador das Brancas (se estiver controlando de outro cliente)")
 LT("Black player name (if controlling from another client)", "Nombre del jugador de Negras (si controlas desde otro cliente)", "Nome do jogador das Pretas (se estiver controlando de outro cliente)")
@@ -16108,6 +16112,44 @@ Callback = function()
 Chess.black = Players.LocalPlayer.Name
 hookPlayer(Chess.black)
 notify("You are Black")
+end,
+})
+local function replaceWithBot(color)
+if color == "w" then
+if chatConns[Chess.white] then
+chatConns[Chess.white]:Disconnect()
+chatConns[Chess.white] = nil
+end
+Chess.white = BOT_NAME
+else
+if chatConns[Chess.black] then
+chatConns[Chess.black]:Disconnect()
+chatConns[Chess.black] = nil
+end
+Chess.black = BOT_NAME
+end
+Chess.vsBot = true
+if Chess.selected and Chess.selected.piece:sub(1, 1) == color then
+paintCell(Chess.selected.col, Chess.selected.row)
+Chess.selected = nil
+end
+announce((color == "w" and "White" or "Black") .. " was replaced with the bot")
+if Chess.active and Chess.turn == color then
+task.delay(1, botMove)
+end
+end
+ChessGroup:AddButton({
+Name = "Replace White with Bot",
+Info = "Hands control of White over to the bot, mid-game or before starting",
+Callback = function()
+replaceWithBot("w")
+end,
+})
+ChessGroup:AddButton({
+Name = "Replace Black with Bot",
+Info = "Hands control of Black over to the bot, mid-game or before starting",
+Callback = function()
+replaceWithBot("b")
 end,
 })
 local WhiteBox = ChessGroup:AddTextbox({
