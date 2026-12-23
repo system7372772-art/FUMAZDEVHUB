@@ -1594,6 +1594,9 @@ LT("Build the canvas in square chunks that adapt to the width and height", "Cons
 end)
 __x(function()
 LT("Fast Mode", "Modo rápido", "Modo rápido")
+LT("Canvas build method: Normal", "Método de construcción del canvas: Normal", "Método de construção do canvas: Normal")
+LT("Canvas Build Method", "Método de construcción del canvas", "Método de construção do canvas")
+LT("Normal teleports to every single brick while building. Aura stands in the middle of a reach sized area and builds everything there from one spot (same as turning Fast Mode on)", "Normal se teletransporta a cada brick mientras construye. Aura se queda en medio de un área del tamaño de tu alcance y construye todo desde un solo lugar (es lo mismo que activar Fast Mode)", "Normal teletransporta para cada brick enquanto constrói. Aura fica no meio de uma área do tamanho do seu alcance e constrói tudo a partir de um só lugar (é o mesmo que ativar o Fast Mode)")
 end)
 __x(function()
 LT("Always looks for the fastest route: stands in the middle of reach sized tiles and places every brick of the tile from one spot, shrinking the tiles on its own if bricks are missing. Works with or without Chunks", "Siempre busca la ruta más rápida: se para en medio de tiles del tamaño de tu alcance y coloca cada brick del tile desde un solo punto, reduciendo los tiles por su cuenta si faltan bricks. Funciona con o sin Chunks", "Sempre busca a rota mais rápida: fica no meio de tiles do tamanho do seu alcance e coloca cada brick do tile a partir de um só ponto, reduzindo os tiles sozinho se faltarem bricks. Funciona com ou sem Chunks")
@@ -1612,6 +1615,9 @@ LT("ON: Scans all server models. OFF: Only your local bricks.", "ACTIVADO: escan
 end)
 __x(function()
 LT("Teleport While Building", "Teletransportarse al construir", "Teletransportar ao construir")
+LT("Build method: Normal", "Método de construcción: Normal", "Método de construção: Normal")
+LT("Build Method", "Método de construcción", "Método de construção")
+LT("Normal teleports to every block. Aura stays put and builds any block already within reach, only moving when needed", "Normal se teletransporta a cada bloque. Aura se queda quieto y construye cualquier bloque que ya esté a su alcance, moviéndose solo cuando hace falta", "Normal teletransporta para cada bloco. Aura fica parado e constrói qualquer bloco que já esteja ao seu alcance, movendo-se só quando necessário")
 end)
 __x(function()
 LT("Apply Colors", "Aplicar colores", "Aplicar cores")
@@ -6314,6 +6320,511 @@ Utils67 = NS:AddGroup({
 Name = "Utils⛏️",
 Info = "Utilidades⛏️",
 Side = "Right"
+})
+end)
+__x(function()
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local TweenSvc = game:GetService("TweenService")
+local UIS = game:GetService("UserInputService")
+local LP = Players.LocalPlayer
+local WORKSHOP_URL = "https://workspacbuild.system-7372772.workers.dev"
+local MAX_PREVIEW_PARTS = 350
+local CARD_W, CARD_H = 180, 200
+local GREEN = Color3.fromRGB(60, 170, 80)
+local BLUE = Color3.fromRGB(60, 120, 200)
+local cardList = {}
+local wsGui, wsMain, wsList, wsSearch, wsStatus, wsName, wsJson
+local searchBox = ""
+local pendingJson = nil
+local CLIP_MARK = "[Clipboard JSON loaded]"
+
+local function themeColor(key, fallback)
+local ok, v = pcall(function() return Library.Theme[key] end)
+if ok and typeof(v) == "Color3" then return v end
+return fallback
+end
+
+local function wsRequest(method, path, body)
+local reqFn = request or http_request or (syn and syn.request)
+local url = WORKSHOP_URL .. path
+if reqFn then
+local ok, res = pcall(reqFn, {Url = url, Method = method, Headers = {["Content-Type"] = "application/json"}, Body = body})
+if not ok or not res then return nil, "request failed" end
+return res.Body, res.StatusCode
+end
+if method == "GET" then
+local ok, b = pcall(function() return game:HttpGet(url) end)
+if ok then return b, 200 end
+end
+return nil, "this executor has no request function"
+end
+
+local function setStatus(t)
+if wsStatus then wsStatus.Text = t end
+end
+
+local function mkCorner(p, r)
+local c = Instance.new("UICorner")
+c.CornerRadius = UDim.new(0, r or 8)
+c.Parent = p
+return c
+end
+
+-- lib-style button: theme stroke, gradient, bevel and hover tween, with a fixed color
+local function libButton(parent, text, size, pos, color)
+local b = Instance.new("TextButton")
+b.Size = size
+b.Position = pos
+b.BackgroundColor3 = color
+b.Text = text
+b.TextColor3 = Color3.new(1, 1, 1)
+b.Font = Enum.Font.Garamond
+b.TextSize = 16
+b.AutoButtonColor = false
+b.BorderSizePixel = 0
+b.Parent = parent
+mkCorner(b, 8)
+pcall(function()
+Library._style.stroke(b, Library.Theme.Border, 1)
+Library._style.surfaceGradient(b)
+Library._style.innerBevel(b)
+end)
+local hover = color:Lerp(Color3.new(1, 1, 1), 0.15)
+b.MouseEnter:Connect(function()
+TweenSvc:Create(b, TweenInfo.new(0.12), {BackgroundColor3 = hover}):Play()
+end)
+b.MouseLeave:Connect(function()
+TweenSvc:Create(b, TweenInfo.new(0.14), {BackgroundColor3 = color}):Play()
+end)
+return b
+end
+
+local function parseBlocks(json)
+local ok, data = pcall(function() return HttpService:JSONDecode(json) end)
+if not ok or type(data) ~= "table" then return nil end
+if type(data.blocks) == "table" then data = data.blocks end
+return data
+end
+
+local function colorOf(c)
+if type(c) == "table" and #c >= 3 then return Color3.fromRGB(c[1], c[2], c[3]) end
+return Color3.fromRGB(180, 180, 180)
+end
+
+local function buildPreview(parent, json)
+local vp = Instance.new("ViewportFrame")
+vp.Size = UDim2.new(1, -10, 0, 104)
+vp.Position = UDim2.fromOffset(5, 5)
+vp.BackgroundColor3 = Color3.fromRGB(26, 32, 42)
+vp.BorderSizePixel = 0
+vp.Parent = parent
+mkCorner(vp, 6)
+local wm = Instance.new("WorldModel")
+wm.Parent = vp
+local cam = Instance.new("Camera")
+cam.Parent = vp
+vp.CurrentCamera = cam
+local blocks = parseBlocks(json)
+if not blocks or #blocks == 0 then return vp end
+local minV = Vector3.new(math.huge, math.huge, math.huge)
+local maxV = Vector3.new(-math.huge, -math.huge, -math.huge)
+local placed = 0
+local step = math.max(1, math.ceil(#blocks / MAX_PREVIEW_PARTS))
+for i = 1, #blocks, step do
+local b = blocks[i]
+local pos = b.p or b.pos
+if type(pos) == "table" and #pos >= 3 then
+local sz = b.s or b.size
+local size = (type(sz) == "table" and #sz >= 3) and Vector3.new(sz[1], sz[2], sz[3]) or Vector3.new(4, 4, 4)
+local p = Vector3.new(pos[1], pos[2], pos[3])
+local part = Instance.new("Part")
+part.Anchored = true
+part.CanCollide = false
+part.CastShadow = false
+part.Size = size
+part.Color = colorOf(b.c or b.color)
+part.CFrame = CFrame.new(p)
+part.Parent = wm
+placed += 1
+minV = minV:Min(p - size / 2)
+maxV = maxV:Max(p + size / 2)
+end
+end
+if placed == 0 then return vp end
+local center = (minV + maxV) / 2
+local span = math.max((maxV - minV).Magnitude, 8)
+local a = 0
+cam.CFrame = CFrame.new(center + Vector3.new(span * 0.7, span * 0.55, span * 0.9), center)
+task.spawn(function()
+while vp.Parent do
+a = a + 0.03
+cam.CFrame = CFrame.new(center + Vector3.new(math.cos(a) * span * 0.9, span * 0.55, math.sin(a) * span * 0.9), center)
+task.wait(0.05)
+end
+end)
+return vp
+end
+
+local function importBuild(name, json)
+pcall(function()
+if makefolder and not (isfolder and isfolder("TCOLSaves")) then makefolder("TCOLSaves") end
+end)
+if not writefile then
+setStatus("Import needs writefile, use COPY instead")
+return
+end
+local safe = tostring(name):gsub("[^%w%s%-_]", ""):sub(1, 40)
+if safe == "" then safe = "workshop" end
+local ok = pcall(writefile, "TCOLSaves/" .. safe .. ".json", json)
+setStatus(ok and ("Imported to Auto Build as " .. safe) or "Import failed")
+end
+
+local function applySearch()
+local q = tostring(searchBox or ""):lower()
+for _, c in ipairs(cardList) do
+c.frame.Visible = q == "" or c.name:find(q, 1, true) ~= nil or c.author:find(q, 1, true) ~= nil
+end
+end
+
+local function clearCards()
+for _, c in ipairs(cardList) do
+pcall(function() c.frame:Destroy() end)
+end
+cardList = {}
+end
+
+local function makeCard(it)
+local card = Instance.new("Frame")
+card.Size = UDim2.fromOffset(CARD_W, CARD_H)
+card.BackgroundColor3 = Color3.fromRGB(38, 42, 52)
+card.BorderSizePixel = 0
+card.Parent = wsList
+mkCorner(card, 8)
+local placeholder = Instance.new("TextLabel")
+placeholder.Size = UDim2.new(1, -10, 0, 104)
+placeholder.Position = UDim2.fromOffset(5, 5)
+placeholder.BackgroundColor3 = Color3.fromRGB(26, 32, 42)
+placeholder.Text = "loading 3D..."
+placeholder.TextColor3 = Color3.fromRGB(160, 170, 185)
+placeholder.Font = Enum.Font.Garamond
+placeholder.TextSize = 12
+placeholder.Parent = card
+mkCorner(placeholder, 6)
+local nameLbl = Instance.new("TextLabel")
+nameLbl.Size = UDim2.new(1, -10, 0, 16)
+nameLbl.Position = UDim2.fromOffset(5, 114)
+nameLbl.BackgroundTransparency = 1
+nameLbl.Text = tostring(it.name)
+nameLbl.TextColor3 = Color3.new(1, 1, 1)
+nameLbl.Font = Enum.Font.Garamond
+nameLbl.TextSize = 13
+nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+nameLbl.Parent = card
+local authLbl = Instance.new("TextLabel")
+authLbl.Size = UDim2.new(1, -10, 0, 14)
+authLbl.Position = UDim2.fromOffset(5, 131)
+authLbl.BackgroundTransparency = 1
+authLbl.Text = "by " .. tostring(it.author)
+authLbl.TextColor3 = Color3.fromRGB(150, 210, 170)
+authLbl.Font = Enum.Font.Garamond
+authLbl.TextSize = 11
+authLbl.TextXAlignment = Enum.TextXAlignment.Left
+authLbl.TextTruncate = Enum.TextTruncate.AtEnd
+authLbl.Parent = card
+local importBtn = libButton(card, "IMPORT", UDim2.new(0.5, -8, 0, 26), UDim2.fromOffset(5, 160), GREEN)
+local copyBtn = libButton(card, "COPY", UDim2.new(0.5, -8, 0, 26), UDim2.new(0.5, 3, 0, 160), BLUE)
+local function fetchJson(cb)
+task.spawn(function()
+local res, code = wsRequest("GET", "/builds/" .. tostring(it.id))
+if code == 200 and res then cb(res) else setStatus("Could not download " .. tostring(it.name)) end
+end)
+end
+importBtn.MouseButton1Click:Connect(function()
+fetchJson(function(json) importBuild(it.name, json) end)
+end)
+copyBtn.MouseButton1Click:Connect(function()
+fetchJson(function(json)
+local fn = setclipboard or toclipboard or set_clipboard
+if fn then
+pcall(fn, json)
+setStatus("Copied " .. tostring(it.name))
+else
+setStatus("This executor has no clipboard")
+end
+end)
+end)
+task.spawn(function()
+local res, code = wsRequest("GET", "/builds/" .. tostring(it.id))
+if not card.Parent then return end
+placeholder:Destroy()
+if code == 200 and res then buildPreview(card, res) end
+end)
+cardList[#cardList + 1] = { frame = card, name = tostring(it.name):lower(), author = tostring(it.author):lower() }
+end
+
+local function refreshList()
+setStatus("Loading workshop...")
+task.spawn(function()
+local res, code = wsRequest("GET", "/builds")
+if code ~= 200 or not res then
+setStatus("Could not load the workshop (" .. tostring(code or res) .. ")")
+return
+end
+local ok, items = pcall(function() return HttpService:JSONDecode(res) end)
+if not ok or type(items) ~= "table" then
+setStatus("Bad list response")
+return
+end
+clearCards()
+for _, it in ipairs(items) do makeCard(it) end
+applySearch()
+setStatus(#items .. " builds on the workshop")
+end)
+end
+
+local function publish()
+local json = tostring(wsJson.Text or "")
+if pendingJson and json == CLIP_MARK then
+json = pendingJson
+end
+local name = tostring(wsName.Text or "")
+if json == "" then setStatus("Paste the build JSON first") return end
+if name == "" then name = "Untitled" end
+local okJ = pcall(function() HttpService:JSONDecode(json) end)
+if not okJ then setStatus("That JSON is not valid") return end
+setStatus("Publishing " .. name .. "...")
+task.spawn(function()
+local body = HttpService:JSONEncode({ name = name, author = LP.Name, build = json })
+local res, code = wsRequest("POST", "/builds", body)
+if code == 201 then
+setStatus("Published " .. name)
+wsJson.Text = ""
+pendingJson = nil
+refreshList()
+else
+setStatus("Publish failed (" .. tostring(code or res) .. ")")
+end
+end)
+end
+
+local function styledBox(parent, pos, size, placeholder, mono)
+local box = Instance.new("TextBox")
+box.Size = size
+box.Position = pos
+box.BackgroundColor3 = themeColor("GroupBackground", Color3.fromRGB(24, 24, 27))
+box.TextColor3 = themeColor("Text", Color3.new(1, 1, 1))
+box.PlaceholderText = placeholder
+box.PlaceholderColor3 = themeColor("Placeholder", Color3.fromRGB(120, 112, 104))
+box.Font = Enum.Font.Garamond
+box.TextSize = 16
+box.ClearTextOnFocus = false
+box.TextWrapped = mono or false
+box.MultiLine = mono or false
+box.TextXAlignment = Enum.TextXAlignment.Left
+box.TextYAlignment = mono and Enum.TextYAlignment.Top or Enum.TextYAlignment.Center
+box.Text = ""
+box.BorderSizePixel = 0
+box.Parent = parent
+mkCorner(box, 12)
+local st = Instance.new("UIStroke")
+st.Color = themeColor("Border", Color3.fromRGB(70, 66, 64))
+st.Thickness = 1
+st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+st.Parent = box
+local pd = Instance.new("UIPadding")
+pd.PaddingLeft = UDim.new(0, 8)
+pd.PaddingRight = UDim.new(0, 8)
+pd.PaddingTop = UDim.new(0, mono and 6 or 0)
+pd.Parent = box
+return box
+end
+
+-- clipboard readers: try every known name, keep the first one that works
+local CLIP_READERS = {"getclipboard", "get_clipboard", "getclip", "readclipboard", "clipboard_get"}
+local function readClipboard()
+local env = (getgenv and getgenv()) or _G
+for _, name in ipairs(CLIP_READERS) do
+local f = env[name] or _G[name]
+if type(f) == "function" then
+local ok, txt = pcall(f)
+if ok and type(txt) == "string" and txt ~= "" then
+return txt, name
+end
+end
+end
+return nil, nil
+end
+
+
+
+local function buildWindow()
+local vp = workspace.CurrentCamera.ViewportSize
+local w = math.floor(math.clamp(vp.X - 24, 320, 660))
+local h = math.floor(math.clamp(vp.Y - 110, 340, 560))
+wsGui = Instance.new("ScreenGui")
+wsGui.Name = "LegacyWorkshop"
+wsGui.ResetOnSpawn = false
+wsGui.DisplayOrder = 950
+pcall(function() wsGui.Parent = game:GetService("CoreGui") end)
+if not wsGui.Parent then wsGui.Parent = LP:WaitForChild("PlayerGui") end
+
+local main = Instance.new("Frame")
+main.Size = UDim2.fromOffset(w, h)
+main.AnchorPoint = Vector2.new(0, 0)
+main.Position = UDim2.fromOffset(math.max(8, math.floor(vp.X / 2 - w / 2)), math.max(8, math.floor(vp.Y / 2 - h / 2)))
+main.BackgroundColor3 = themeColor("Background", Color3.fromRGB(28, 28, 31))
+pcall(function() main.BackgroundTransparency = Library.Settings.Transparency end)
+main.BorderSizePixel = 0
+main.Parent = wsGui
+mkCorner(main, 10)
+pcall(function() Library._style.stroke(main, Library.Theme.Border, 1) end)
+wsMain = main
+
+local top = Instance.new("Frame")
+top.Size = UDim2.new(1, 0, 0, 36)
+top.BackgroundColor3 = themeColor("Secondary", Color3.fromRGB(34, 34, 37))
+top.BorderSizePixel = 0
+top.Active = true
+top.Parent = main
+mkCorner(top, 10)
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -50, 1, 0)
+title.Position = UDim2.fromOffset(12, 0)
+title.BackgroundTransparency = 1
+title.Text = "Workshop"
+title.TextColor3 = themeColor("Text", Color3.new(1, 1, 1))
+title.Font = Enum.Font.Garamond
+title.TextSize = 16
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = top
+local closeBtn = libButton(top, "X", UDim2.fromOffset(28, 24), UDim2.new(1, -34, 0, 6), Color3.fromRGB(190, 60, 60))
+closeBtn.MouseButton1Click:Connect(function() wsGui.Enabled = false end)
+
+local dragging, dragStart, startAbs = false, nil, nil
+top.InputBegan:Connect(function(input)
+if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+dragging = true
+dragStart = input.Position
+startAbs = main.AbsolutePosition
+input.Changed:Connect(function()
+if input.UserInputState == Enum.UserInputState.End then dragging = false end
+end)
+end
+end)
+UIS.InputChanged:Connect(function(input)
+if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+local d = input.Position - dragStart
+local v = workspace.CurrentCamera.ViewportSize
+local nx = math.clamp(startAbs.X + d.X, -main.AbsoluteSize.X + 80, v.X - 80)
+local ny = math.clamp(startAbs.Y + d.Y, 0, v.Y - 36)
+main.Position = UDim2.fromOffset(nx, ny)
+end
+end)
+
+wsSearch = styledBox(main, UDim2.fromOffset(10, 44), UDim2.new(1, -130, 0, 30), "Search by name or author...", false)
+wsSearch:GetPropertyChangedSignal("Text"):Connect(function()
+searchBox = wsSearch.Text
+applySearch()
+end)
+local refreshBtn = libButton(main, "REFRESH", UDim2.fromOffset(110, 30), UDim2.new(1, -120, 0, 44), BLUE)
+refreshBtn.MouseButton1Click:Connect(refreshList)
+
+local listH = math.max(120, h - 244)
+wsList = Instance.new("ScrollingFrame")
+wsList.Size = UDim2.new(1, -20, 0, listH)
+wsList.Position = UDim2.fromOffset(10, 82)
+wsList.BackgroundColor3 = themeColor("GroupBackground", Color3.fromRGB(24, 24, 27))
+wsList.BorderSizePixel = 0
+wsList.ScrollBarThickness = 6
+wsList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+wsList.CanvasSize = UDim2.new()
+wsList.Parent = main
+mkCorner(wsList, 8)
+local grid = Instance.new("UIGridLayout")
+grid.CellSize = UDim2.fromOffset(CARD_W, CARD_H)
+grid.CellPadding = UDim2.fromOffset(8, 8)
+grid.SortOrder = Enum.SortOrder.LayoutOrder
+grid.HorizontalAlignment = Enum.HorizontalAlignment.Center
+grid.Parent = wsList
+local pad = Instance.new("UIPadding")
+pad.PaddingTop = UDim.new(0, 6)
+pad.PaddingBottom = UDim.new(0, 6)
+pad.Parent = wsList
+
+local pub = Instance.new("Frame")
+pub.Size = UDim2.new(1, -20, 0, 150)
+pub.Position = UDim2.new(0, 10, 1, -160)
+pub.BackgroundColor3 = themeColor("Secondary", Color3.fromRGB(34, 34, 37))
+pub.BorderSizePixel = 0
+pub.Parent = main
+mkCorner(pub, 8)
+wsName = styledBox(pub, UDim2.fromOffset(10, 8), UDim2.new(1, -20, 0, 28), "Name of your build", false)
+wsJson = styledBox(pub, UDim2.fromOffset(10, 42), UDim2.new(1, -20, 0, 52), "Paste the JSON of the selected build here", true)
+libButton(pub, "FROM PASTE", UDim2.new(0, 150, 0, 30), UDim2.fromOffset(10, 104), BLUE).MouseButton1Click:Connect(function()
+local txt, how = readClipboard()
+if not txt then
+setStatus("No clipboard reader works on this executor")
+return
+end
+local okJ = pcall(function() HttpService:JSONDecode(txt) end)
+if not okJ then
+setStatus("The clipboard does not contain valid JSON")
+return
+end
+pendingJson = txt
+wsJson.Text = CLIP_MARK
+setStatus("Loaded " .. #txt .. " characters from the clipboard (" .. how .. ")")
+end)
+local lastJsonLen = 0
+wsJson:GetPropertyChangedSignal("Text"):Connect(function()
+local t = wsJson.Text
+if t ~= CLIP_MARK then
+pendingJson = nil
+end
+local n = #t
+if n - lastJsonLen > 50 and t ~= CLIP_MARK then
+setStatus("Pasted " .. n .. " characters into the JSON box")
+end
+lastJsonLen = n
+end)
+libButton(pub, "PUBLISH", UDim2.new(0, 150, 0, 30), UDim2.new(1, -160, 0, 104), GREEN).MouseButton1Click:Connect(publish)
+wsStatus = Instance.new("TextLabel")
+wsStatus.Size = UDim2.new(1, -20, 0, 22)
+wsStatus.Position = UDim2.fromOffset(10, 124)
+wsStatus.BackgroundTransparency = 1
+wsStatus.Text = "Workshop: ready"
+wsStatus.TextColor3 = Color3.fromRGB(190, 200, 215)
+wsStatus.Font = Enum.Font.Garamond
+wsStatus.TextSize = 15
+wsStatus.TextXAlignment = Enum.TextXAlignment.Left
+wsStatus.TextWrapped = true
+wsStatus.Parent = pub
+refreshList()
+end
+
+local function toggleWorkshop()
+if not wsGui then
+buildWindow()
+return
+end
+wsGui.Enabled = not wsGui.Enabled
+if wsGui.Enabled then refreshList() end
+end
+
+local WS = NS:AddGroup({Name = "Workshop", Info = "Browse, import and publish builds", Side = "Right"})
+WS:AddButton({
+Name = "Open Workshop",
+Info = "Opens the workshop: browse published builds with 3D previews, import them, or publish your own",
+Callback = function()
+local ok, err = pcall(toggleWorkshop)
+if not ok then
+pcall(function()
+game:GetService("StarterGui"):SetCore("SendNotification", {Title = "Workshop", Text = "Error: " .. tostring(err), Duration = 10})
+end)
+end
+end,
 })
 end)
 __x(function()
@@ -15191,6 +15702,18 @@ Info = "Always looks for the fastest route: stands in the middle of reach sized 
 Default = false
 })
 end)
+__x(function()
+local CanvasBuildMethodStatus = Canvas:AddLabel("Canvas build method: Normal")
+Canvas:AddButton({
+Name = "Canvas Build Method",
+Info = "Normal teleports to every single brick while building. Aura stands in the middle of a reach sized area and builds everything there from one spot (same as turning Fast Mode on)",
+Callback = function()
+local goingAura = not FastToggle:Get()
+FastToggle:Set(goingAura)
+CanvasBuildMethodStatus:Set("Canvas build method: " .. (goingAura and "Aura (stand and build nearby)" or "Normal"))
+end
+})
+end)
 local DetailToggle
 __x(function()
 DetailToggle = Canvas:AddToggle({
@@ -15378,26 +15901,33 @@ local ax = -(CP.W - 1) / 2
 local ay = -(CP.H - 1) / 2
 local sw, sh = squareSize()
 local boardW, boardH = sw * 8, sh * 8
+local parts
+local okGather, got = pcall(CP.gather, folder, root)
+if okGather and type(got) == "table" then
+parts = got
+else
+parts = folder:GetDescendants()
+end
+local function attempt(depthLimit, tol)
+local cells = {}
 local found = {}
-for _, obj in ipairs(CP.gather(folder, root)) do
+local scanned = 0
+for _, obj in ipairs(parts) do
 if obj:IsA("BasePart") then
+scanned += 1
 local rel = (inv * (obj.Position - CP.center)) / g
 local gx = math.round(rel.X - ax)
 local gy = math.round(rel.Y - ay)
 if gx >= 0 and gx < boardW and gy >= 0 and gy < boardH
-and math.abs(rel.X - ax - gx) < 0.3 and math.abs(rel.Y - ay - gy) < 0.3
-and math.abs(rel.Z * g) <= 0.45 then
+and math.abs(rel.X - ax - gx) < tol and math.abs(rel.Y - ay - gy) < tol
+and math.abs(rel.Z) <= depthLimit then
 local col = math.floor(gx / sw)
 local row = math.floor(gy / sh)
-local lx = gx - col * sw
-local ly = gy - row * sh
 local key = col .. ":" .. row
-local list = Chess.cellToBrick[key]
-if not list then
-list = {}
-Chess.cellToBrick[key] = list
+if not cells[key] then
+cells[key] = {}
 end
-list[#list + 1] = { obj = obj, lx = lx, ly = ly }
+cells[key][#cells[key] + 1] = { obj = obj, lx = gx - col * sw, ly = gy - row * sh }
 found[key] = true
 end
 end
@@ -15406,7 +15936,22 @@ local total = 0
 for _ in pairs(found) do
 total += 1
 end
-return total >= 64
+return total, cells, scanned
+end
+local total, cells, scanned = attempt(0.6, 0.5)
+if total < 64 then
+local t2, c2, s2 = attempt(3, 0.6)
+if t2 > total then
+total, cells, scanned = t2, c2, s2
+end
+end
+Chess.cellToBrick = cells or {}
+Chess.lastScan = { found = total, scanned = scanned }
+if total < 64 then
+notify("Chess: found " .. total .. "/64 squares from " .. scanned .. " parts. Start Canvas (8x8+) first, then Start Chess")
+return false
+end
+return true
 end
 local function getPaintRemote()
 local lp = Players.LocalPlayer
@@ -18316,6 +18861,19 @@ end
 })
 end)
 __x(function()
+_AB.buildMethod = "normal"
+_AB.buildReach = 15
+local BuildMethodStatus = Building67:AddLabel("Build method: Normal")
+Building67:AddButton({
+Name = "Build Method",
+Info = "Normal teleports to every block. Aura stays put and builds any block already within reach, only moving when needed",
+Callback = function()
+_AB.buildMethod = _AB.buildMethod == "normal" and "aura" or "normal"
+BuildMethodStatus:Set("Build method: " .. (_AB.buildMethod == "aura" and "Aura (stand and build nearby)" or "Normal"))
+end
+})
+end)
+__x(function()
 Building67:AddToggle({
 Name = "Apply Colors",
 Default = true,
@@ -19389,7 +19947,11 @@ _AB.built = false
 repeat
 attempts = attempts + 1
 if _AB.tp and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
-LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(pos + Vector3.new(0, 6, 0))
+local hrp = LocalPlayer.Character.HumanoidRootPart
+local skipTp = _AB.buildMethod == "aura" and (hrp.Position - pos).Magnitude <= (_AB.buildReach or 15)
+if not skipTp then
+hrp.CFrame = CFrame.new(pos + Vector3.new(0, 6, 0))
+end
 end
 if LocalPlayer.Character and not LocalPlayer.Character:FindFirstChild("Build") and LocalPlayer.Backpack and LocalPlayer.Backpack:FindFirstChild("Build") then
 LocalPlayer.Backpack.Build.Parent = LocalPlayer.Character
@@ -25915,6 +26477,7 @@ Callback = function()
 setTheme("Cafeteria")
 end,
 })
+
 end)
 end)
 local SkyboxOG
