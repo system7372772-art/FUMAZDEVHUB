@@ -6584,6 +6584,42 @@ setStatus(#items .. " builds on the workshop")
 end)
 end
 
+local function postBuild(name, json, onOk)
+local okJ = pcall(function() HttpService:JSONDecode(json) end)
+if not okJ then setStatus("That JSON is not valid") return end
+setStatus("Publishing " .. name .. "...")
+task.spawn(function()
+local body = HttpService:JSONEncode({ name = name, author = LP.Name, build = json })
+local res, code = wsRequest("POST", "/builds", body)
+if code == 201 then
+setStatus("Published " .. name)
+if onOk then onOk() end
+refreshList()
+else
+setStatus("Publish failed (" .. tostring(code or res) .. ")")
+end
+end)
+end
+
+local function publishSelected()
+local sel = _AB and _AB.selectedBuild
+if not sel or sel == "" then
+setStatus("Select a build in Auto Build first")
+return
+end
+if not readfile then
+setStatus("This executor has no readfile")
+return
+end
+local path = "TCOLSaves/" .. tostring(sel) .. ".json"
+local okR, json = pcall(readfile, path)
+if not okR or type(json) ~= "string" or json == "" then
+setStatus("Could not read " .. path)
+return
+end
+postBuild(tostring(sel), json)
+end
+
 local function publish()
 local json = tostring(wsJson.Text or "")
 if pendingJson and json == CLIP_MARK then
@@ -6662,7 +6698,7 @@ end
 local function buildWindow()
 local vp = workspace.CurrentCamera.ViewportSize
 local w = math.floor(math.clamp(vp.X - 24, 320, 660))
-local h = math.floor(math.clamp(vp.Y - 110, 340, 560))
+local h = math.floor(math.clamp(vp.Y - 110, 400, 560))
 wsGui = Instance.new("ScreenGui")
 wsGui.Name = "LegacyWorkshop"
 wsGui.ResetOnSpawn = false
@@ -6731,7 +6767,7 @@ end)
 local refreshBtn = libButton(main, "REFRESH", UDim2.fromOffset(110, 30), UDim2.new(1, -120, 0, 44), BLUE)
 refreshBtn.MouseButton1Click:Connect(refreshList)
 
-local listH = math.max(120, h - 244)
+local listH = math.max(100, h - 298)
 wsList = Instance.new("ScrollingFrame")
 wsList.Size = UDim2.new(1, -20, 0, listH)
 wsList.Position = UDim2.fromOffset(10, 82)
@@ -6754,15 +6790,15 @@ pad.PaddingBottom = UDim.new(0, 6)
 pad.Parent = wsList
 
 local pub = Instance.new("Frame")
-pub.Size = UDim2.new(1, -20, 0, 150)
-pub.Position = UDim2.new(0, 10, 1, -160)
+pub.Size = UDim2.new(1, -20, 0, 198)
+pub.Position = UDim2.new(0, 10, 1, -208)
 pub.BackgroundColor3 = themeColor("Secondary", Color3.fromRGB(34, 34, 37))
 pub.BorderSizePixel = 0
 pub.Parent = main
 mkCorner(pub, 8)
 wsName = styledBox(pub, UDim2.fromOffset(10, 8), UDim2.new(1, -20, 0, 28), "Name of your build", false)
 wsJson = styledBox(pub, UDim2.fromOffset(10, 42), UDim2.new(1, -20, 0, 52), "Paste the JSON of the selected build here", true)
-libButton(pub, "FROM PASTE", UDim2.new(0, 150, 0, 30), UDim2.fromOffset(10, 104), BLUE).MouseButton1Click:Connect(function()
+libButton(pub, "FROM PASTE", UDim2.new(0.5, -14, 0, 30), UDim2.fromOffset(10, 104), BLUE).MouseButton1Click:Connect(function()
 local txt, how = readClipboard()
 if not txt then
 setStatus("No clipboard reader works on this executor")
@@ -6789,10 +6825,11 @@ setStatus("Pasted " .. n .. " characters into the JSON box")
 end
 lastJsonLen = n
 end)
-libButton(pub, "PUBLISH", UDim2.new(0, 150, 0, 30), UDim2.new(1, -160, 0, 104), GREEN).MouseButton1Click:Connect(publish)
+libButton(pub, "PUBLISH", UDim2.new(0.5, -14, 0, 30), UDim2.new(0.5, 4, 0, 104), GREEN).MouseButton1Click:Connect(publish)
+libButton(pub, "PUBLISH SELECTED", UDim2.new(1, -20, 0, 30), UDim2.fromOffset(10, 140), GREEN).MouseButton1Click:Connect(publishSelected)
 wsStatus = Instance.new("TextLabel")
-wsStatus.Size = UDim2.new(1, -20, 0, 22)
-wsStatus.Position = UDim2.fromOffset(10, 124)
+wsStatus.Size = UDim2.new(1, -20, 0, 18)
+wsStatus.Position = UDim2.fromOffset(10, 176)
 wsStatus.BackgroundTransparency = 1
 wsStatus.Text = "Workshop: ready"
 wsStatus.TextColor3 = Color3.fromRGB(190, 200, 215)
@@ -18720,6 +18757,48 @@ Info = "Saves current bricks with the name entered above",
 Callback = function()
 if _AB.doSave then _AB.doSave(_AB.currentSaveName or "") end
 end
+})
+end)
+__x(function()
+local targetPlayer = ""
+Building67:AddTextbox({
+Placeholder = "Player name whose build to save",
+Info = "Exact name of a player in this server. Their placed bricks get saved as a build",
+Callback = function(t) targetPlayer = t or "" end,
+})
+Building67:AddButton({
+Name = "SAVE PLAYER BUILD",
+Info = "Saves the exact build that the named player has placed in this server, into TCOLSaves",
+Callback = function()
+local name = tostring(targetPlayer):gsub("^%s+", ""):gsub("%s+$", "")
+if name == "" then
+return
+end
+local folder = workspace:FindFirstChild("Bricks")
+local src = folder and folder:FindFirstChild(name)
+if not src then
+local okP, plr = pcall(function() return game:GetService("Players"):FindFirstChild(name) end)
+src = okP and plr and folder and folder:FindFirstChild(plr.Name)
+end
+if not src then
+pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "Player build", Text = "No bricks found for " .. name, Duration = 5}) end)
+return
+end
+local builddata = {}
+for _, v in ipairs(src:GetChildren()) do
+if v:IsA("BasePart") then
+table.insert(builddata, _AB.saveblock(v))
+end
+end
+if #builddata == 0 then return end
+local base = _AB.validate(name .. "_build")
+if not _AB.savebuildnames[base] then _AB.savebuildnames[base] = 0 end
+_AB.savebuildnames[base] = _AB.savebuildnames[base] + 1
+local savename = base
+if _AB.savebuildnames[base] > 1 then savename = base .. tostring(_AB.savebuildnames[base]) end
+writefile("TCOLSaves/" .. savename .. ".json", HttpService:JSONEncode(builddata))
+_AB.refreshBuilds()
+end,
 })
 end)
 __x(function()
