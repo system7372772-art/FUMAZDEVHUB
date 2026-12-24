@@ -15993,6 +15993,7 @@ game:GetService("StarterGui"):SetCore("SendNotification", { Title = "Chess", Tex
 end)
 end
 local function chatSay(text)
+if Chess.chat == false then return end
 pcall(function()
 local tcs = game:GetService("TextChatService")
 local ch = tcs.TextChannels:FindFirstChild("RBXGeneral")
@@ -16918,6 +16919,17 @@ conn:Disconnect()
 end
 chatConns = {}
 announce("Chess stopped")
+end,
+})
+end)
+__x(function()
+Chess.chat = true
+ChessGroup:AddToggle({
+Name = "Send chess messages to chat",
+Info = "When on, check, checkmate, castling, promotion and game start/stop are also written to the public chat. Moves stay local",
+Default = true,
+Callback = function(v)
+Chess.chat = v
 end,
 })
 end)
@@ -18997,9 +19009,32 @@ local function captureVersion(n)
 local root = workspace:FindFirstChild("Bricks")
 if not root then return 0, 0 end
 local data, owners, bricks, fails = {}, 0, 0, 0
+local loose = {}
 for _, f in ipairs(root:GetChildren()) do
+if f:IsA("BasePart") then
+local ok, rec = pcall(_AB.saveblock, f)
+if ok and rec then loose[#loose + 1] = rec else fails += 1 end
+else
 local blocks = readBlocks(f)
 fails += lastReadFails
+if f:IsA("Model") and f.Name == "Brick" then
+for _, rec in ipairs(blocks) do loose[#loose + 1] = rec end
+elseif #blocks > 0 then
+data[f.Name] = blocks
+owners += 1
+bricks += #blocks
+AG.lastCount[f.Name] = #blocks
+end
+end
+end
+if #loose > 0 then
+data["_loose"] = loose
+owners += 1
+bricks += #loose
+AG.lastCount["_loose"] = #loose
+end
+for _, f in ipairs({}) do
+local blocks = {}
 if #blocks > 0 then
 data[f.Name] = blocks
 owners += 1
@@ -19066,42 +19101,77 @@ end
 local function sameColor(a, b)
 return math.abs(a.R - b.R) + math.abs(a.G - b.G) + math.abs(a.B - b.B) < 0.02
 end
-local function repaintAppearance(owner, n)
+local MAX_REPAINT_TRIES = 12
+local function matchesMat(part, want)
+return part.Material.Name:lower() == want:lower()
+end
+-- paint -> wait -> verify against the brick itself -> paint again, until it matches or we run out of tries
+local function repaintUntilSame(remote, part, check, fire)
+for try = 1, MAX_REPAINT_TRIES do
+if check() then return try - 1 end
+if AG.restoring or not part.Parent then return nil end
+pcall(fire)
+task.wait(0.12)
+end
+return check() and MAX_REPAINT_TRIES or nil
+end
+local function ownerParts(owner)
+local root = workspace:FindFirstChild("Bricks")
+if not root then return {} end
+local out = {}
+if owner == "_loose" then
+for _, c in ipairs(root:GetChildren()) do
+if c:IsA("BasePart") then
+out[#out + 1] = c
+elseif c:IsA("Model") and c.Name == "Brick" then
+for _, d in ipairs(c:GetDescendants()) do out[#out + 1] = d end
+end
+end
+return out
+end
+local f = root:FindFirstChild(owner)
+if f then
+for _, d in ipairs(f:GetDescendants()) do out[#out + 1] = d end
+end
+return out
+end
+-- repaints the given owners' bricks (any builder, not just yours) using the snapshot of version n.
+-- every brick is verified against itself after each try, up to MAX_REPAINT_TRIES
+local function repaintAppearance(ownerList, n)
+local remote, hrp = getPaintRemote()
+if not remote or not hrp then return 0, 0 end
+local fixed, failed = 0, 0
+for _, owner in ipairs(ownerList) do
 local snap = getSnap(owner, n)
-if not snap then return 0 end
-local folder = ownerFolder(LP.Name)
-if not folder then return 0 end
+if snap then
 local byKey = keyMap(snap.blocks)
-local remote = getPaintRemote()
-if not remote then return 0 end
-local fixed = 0
-for _, part in ipairs(folder:GetDescendants()) do
+for _, part in ipairs(ownerParts(owner)) do
 if part:IsA("BasePart") and not AG.restoring then
 local rec = byKey[keyOf(part.Position)]
 if rec then
 local wantMat = rec.m or rec.mat
 local c = rec.c or rec.color
 local wantColor = (type(c) == "table" and #c >= 3) and Color3.fromRGB(c[1], c[2], c[3]) or nil
-if type(wantMat) == "string" and wantMat ~= "" and part.Material.Name:lower() ~= wantMat:lower() then
-pcall(function()
-remote:FireServer(part, Enum.NormalId.Top, part.Position, "material", nil, wantMat:lower(), "")
-end)
-fixed += 1
-setStatus("Anti-Grief: restoring material " .. fixed)
-task.wait(0.05)
+if type(wantMat) == "string" and wantMat ~= "" and not matchesMat(part, wantMat) then
+local tries = repaintUntilSame(remote, part,
+function() return matchesMat(part, wantMat) end,
+function() remote:FireServer(part, Enum.NormalId.Top, hrp.Position, "material", nil, wantMat:lower(), "") end)
+if tries then fixed += 1 else failed += 1 end
+setStatus("Anti-Grief: " .. fixed .. " fixed, " .. failed .. " failed")
 end
 if wantColor and not sameColor(part.Color, wantColor) then
-pcall(function()
-remote:FireServer(part, Enum.NormalId.Top, part.Position, "color", wantColor, "smooth", "")
-end)
-fixed += 1
-setStatus("Anti-Grief: restoring color " .. fixed)
-task.wait(0.05)
+local tries = repaintUntilSame(remote, part,
+function() return sameColor(part.Color, wantColor) end,
+function() remote:FireServer(part, Enum.NormalId.Top, hrp.Position, "color", wantColor, "smooth", "") end)
+if tries then fixed += 1 else failed += 1 end
+setStatus("Anti-Grief: " .. fixed .. " fixed, " .. failed .. " failed")
 end
 end
 end
 end
-return fixed
+end
+end
+return fixed, failed
 end
 local function restoreBlocks(miss)
 if AG.restoring then return end
@@ -19231,7 +19301,7 @@ return
 end
 task.spawn(function()
 if #miss > 0 then restoreBlocks(miss) end
-local fixed = repaintAppearance(targetOwner, targetVersion)
+local fixed = repaintAppearance({targetOwner}, targetVersion)
 setStatus("Anti-Grief: restore done, " .. fixed .. " color/material fixes")
 end)
 end,
@@ -19251,11 +19321,12 @@ if #all > 0 then
 setStatus("Anti-Grief: " .. #all .. " missing bricks across " .. owners .. " builders")
 restoreBlocks(all)
 end
-local fixed = 0
+local owners = {}
 for owner in pairs(AG.versions[targetVersion] and AG.versions[targetVersion].data or {}) do
-fixed += repaintAppearance(owner, targetVersion)
+owners[#owners + 1] = owner
 end
-setStatus("Anti-Grief: server restore done, " .. #all .. " bricks rebuilt, " .. fixed .. " fixes")
+local fixed, failed = repaintAppearance(owners, targetVersion)
+setStatus("Anti-Grief: server restore done, " .. #all .. " bricks rebuilt, " .. fixed .. " fixed, " .. failed .. " could not be verified")
 end)
 end,
 })
@@ -19265,8 +19336,8 @@ Info = "Repaints only the color and material of bricks that changed, without reb
 Callback = function()
 task.spawn(function()
 if not targetVersion then setStatus("Anti-Grief: create a snapshot first") return end
-local fixed = repaintAppearance(targetOwner, targetVersion)
-setStatus("Anti-Grief: " .. fixed .. " color/material fixes")
+local fixed, failed = repaintAppearance({targetOwner}, targetVersion)
+setStatus("Anti-Grief: " .. fixed .. " fixed, " .. failed .. " could not be verified")
 end)
 end,
 })
