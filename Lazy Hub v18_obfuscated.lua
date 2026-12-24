@@ -6602,7 +6602,8 @@ end)
 end
 
 local function publishSelected()
-local sel = _AB and _AB.selectedBuild
+local ab = _G.LegacyAutoBuild
+local sel = ab and ab.selectedBuild
 if not sel or sel == "" then
 setStatus("Select a build in Auto Build first")
 return
@@ -15809,6 +15810,102 @@ __x(function()
 PaintStatus = Canvas:AddLabel("Paint: no saved canvas")
 end)
 __x(function()
+local function sameCol(a, b)
+return math.abs(a.R - b.R) + math.abs(a.G - b.G) + math.abs(a.B - b.B) < 0.02
+end
+local function fixCanvas()
+local lp = game:GetService("Players").LocalPlayer
+if not (CP.bricks and CP.center and CP.rotation) then
+PaintStatus:Set("Fix Canvas: build a canvas first")
+return
+end
+if CP.painting then
+PaintStatus:Set("Fix Canvas: stop painting first")
+return
+end
+local char = lp.Character
+local hrp = char and char:FindFirstChild("HumanoidRootPart")
+local hum = char and char:FindFirstChildOfClass("Humanoid")
+if not (hrp and hum) then
+PaintStatus:Set("Fix Canvas: no character")
+return
+end
+local useTool = CP.method ~= "bucket"
+local toolName = useTool and "Paint" or "PaintBucket"
+local tool = char:FindFirstChild(toolName) or (lp.Backpack and lp.Backpack:FindFirstChild(toolName))
+if not tool then
+PaintStatus:Set("Fix Canvas: put the " .. toolName .. " tool in your backpack")
+return
+end
+if tool.Parent ~= char then
+hum:EquipTool(tool)
+task.wait(0.4)
+end
+local remote
+if useTool then
+local sc = tool:WaitForChild("Script", 5)
+remote = sc and sc:WaitForChild("Event", 5)
+else
+local rem = tool:WaitForChild("Remotes", 5)
+remote = rem and rem:WaitForChild("ServerControls", 5)
+end
+if not remote then
+PaintStatus:Set("Fix Canvas: could not reach the paint remote")
+return
+end
+local GRAY = Color3.fromRGB(163, 162, 165)
+local list = {}
+for key, v in pairs(CP.bricks) do
+local obj = (type(v) == "table" and v.obj) or v
+local gx, gy = tostring(key):match("^(%-?%d+):(%-?%d+)$")
+if obj and obj:IsA("BasePart") and gx then
+local want = CPColorAt(tonumber(gx), tonumber(gy)) or GRAY
+if not sameCol(obj.Color, want) then
+list[#list + 1] = { brick = obj, color = want, k = key }
+end
+end
+end
+PaintStatus:Set("Fix Canvas: restoring " .. #list .. " colors")
+if #list > 0 then
+if useTool then
+CP.painting = true
+CP.paintFar(hrp, remote, list, "Fix Canvas")
+CP.painting = false
+else
+for _, item in ipairs(list) do
+pcall(function()
+remote:InvokeServer("PaintPart", { Part = item.brick, Color = item.color, Position = hrp.Position, CFrame = hrp.CFrame })
+end)
+task.wait(0.03)
+end
+end
+end
+local mats = 0
+for _, v in pairs(CP.bricks) do
+local obj = (type(v) == "table" and v.obj) or v
+if obj and obj:IsA("BasePart") and obj.Material ~= Enum.Material.Plastic then
+pcall(function()
+remote:FireServer(obj, Enum.NormalId.Top, obj.Position, "material", nil, "plastic", "")
+end)
+mats += 1
+PaintStatus:Set("Fix Canvas: restoring material " .. mats)
+task.wait(0.03)
+end
+end
+PaintStatus:Set("Fix Canvas: done, " .. #list .. " colors and " .. mats .. " materials restored")
+end
+Canvas:AddButton({
+Name = "FIX CANVAS",
+Info = "Puts back the original color of every canvas brick (its pixel, or gray outside the image) and its plastic material",
+Callback = function()
+local ok, err = pcall(fixCanvas)
+if not ok then
+PaintStatus:Set("Fix Canvas error: " .. tostring(err))
+end
+end,
+})
+end)
+__x(function()
 Canvas:AddButton({
 Name = "From Paste",
 Info = "Uses the newest JSON copied to your clipboard directly, skipping the textbox so long JSON never gets cut off",
@@ -18616,6 +18713,21 @@ pixels[row] = line
 end
 return pixels, scale, #best, truncated, font.w .. "x" .. font.h
 end
+local ACCENT_FOLD = {
+["á"]="a", ["é"]="e", ["í"]="i", ["ó"]="o", ["ú"]="u", ["ü"]="u", ["ñ"]="n", ["ç"]="c",
+["à"]="a", ["è"]="e", ["ì"]="i", ["ò"]="o", ["ù"]="u", ["â"]="a", ["ê"]="e", ["î"]="i", ["ô"]="o", ["û"]="u",
+["ã"]="a", ["õ"]="o", ["ä"]="a", ["ë"]="e", ["ï"]="i", ["ö"]="o",
+["Á"]="A", ["É"]="E", ["Í"]="I", ["Ó"]="O", ["Ú"]="U", ["Ü"]="U", ["Ñ"]="N", ["Ç"]="C",
+["À"]="A", ["È"]="E", ["Ì"]="I", ["Ò"]="O", ["Ù"]="U", ["Â"]="A", ["Ê"]="E", ["Î"]="I", ["Ô"]="O", ["Û"]="U",
+["Ã"]="A", ["Õ"]="O", ["Ä"]="A", ["Ë"]="E", ["Ï"]="I", ["Ö"]="O",
+["¡"]="!", ["¿"]="?", ["´"]="'", ["“"]='"', ["”"]='"', ["’"]="'", ["‘"]="'",
+}
+local function foldText(s)
+for from, to in pairs(ACCENT_FOLD) do
+s = s:gsub(from, to)
+end
+return s
+end
 local function CPPaintText()
 if CP.painting then
 PaintStatus:Set("Stop painting first")
@@ -18626,7 +18738,7 @@ if CP.count == 0 then
 PaintStatus:Set("Build the canvas first (Start Canvas)")
 return
 end
-local text = TextInput:Get() or ""
+local text = foldText(TextInput:Get() or "")
 text = text:gsub("^%s+", ""):gsub("%s+$", "")
 if text == "" then
 PaintStatus:Set("Write a text first")
@@ -18739,6 +18851,7 @@ end)
 local _AB
 __x(function()
 _AB = {}
+_G.LegacyAutoBuild = _AB
 end)
 __x(function()
 Building67:AddTextbox({
@@ -18799,6 +18912,368 @@ if _AB.savebuildnames[base] > 1 then savename = base .. tostring(_AB.savebuildna
 writefile("TCOLSaves/" .. savename .. ".json", HttpService:JSONEncode(builddata))
 _AB.refreshBuilds()
 end,
+})
+end)
+__x(function()
+local HttpService = game:GetService("HttpService")
+local LP = game:GetService("Players").LocalPlayer
+local AG = {
+snapAuto = false,
+detectAuto = false,
+snapEvery = 300,
+detectEvery = 30,
+nextId = 0,
+versions = {},
+lastCount = {},
+lastAlert = 0,
+restoring = false,
+mass = 20,
+}
+local targetOwner = LP.Name
+local targetVersion = nil
+local AGgroup = NS:AddGroup({Name = "Anti-Grief", Info = "One button per version: saves every builder's bricks in this server. Versions only last while you stay in this server", Side = "Right"})
+local statusLbl = AGgroup:AddLabel("Anti-Grief: idle")
+local function setStatus(t)
+pcall(function() statusLbl:Set(t) end)
+end
+local function notifyAll(title, text)
+pcall(function()
+game:GetService("StarterGui"):SetCore("SendNotification", {Title = title, Text = text, Duration = 8})
+end)
+end
+local function keyOf(p)
+return math.round(p.X * 2) .. ":" .. math.round(p.Y * 2) .. ":" .. math.round(p.Z * 2)
+end
+local function ownerFolder(name)
+local root = workspace:FindFirstChild("Bricks")
+return root and root:FindFirstChild(name)
+end
+local lastReadFails = 0
+local function readBlocks(folder)
+local out = {}
+lastReadFails = 0
+if not folder then return out end
+for _, obj in ipairs(folder:GetDescendants()) do
+if obj:IsA("BasePart") then
+local ok, rec = pcall(_AB.saveblock, obj)
+if ok and rec then
+out[#out + 1] = rec
+else
+lastReadFails += 1
+end
+end
+end
+return out
+end
+local function recPos(rec)
+local p = rec.p or rec.pos
+if type(p) == "table" and #p >= 3 then
+return Vector3.new(p[1], p[2], p[3])
+end
+return nil
+end
+local function keyMap(blocks)
+local set = {}
+for _, rec in ipairs(blocks) do
+local pos = recPos(rec)
+if pos then set[keyOf(pos)] = rec end
+end
+return set
+end
+local function addVersionButton(id)
+AGgroup:AddButton({
+Name = "Version " .. id,
+Info = "Selects version " .. id .. " for CHECK / RESTORE. Created by a snapshot",
+Callback = function()
+if AG.versions[id] then
+targetVersion = id
+setStatus("Anti-Grief: version " .. id .. " selected (" .. AG.versions[id].bricks .. " bricks)")
+end
+end,
+})
+end
+-- every snapshot creates the next version (one button each)
+local function captureVersion(n)
+local root = workspace:FindFirstChild("Bricks")
+if not root then return 0, 0 end
+local data, owners, bricks, fails = {}, 0, 0, 0
+for _, f in ipairs(root:GetChildren()) do
+local blocks = readBlocks(f)
+fails += lastReadFails
+if #blocks > 0 then
+data[f.Name] = blocks
+owners += 1
+bricks += #blocks
+AG.lastCount[f.Name] = #blocks
+end
+end
+AG.nextId = AG.nextId + 1
+local id = AG.nextId
+AG.versions[id] = {time = os.time(), data = data, owners = owners, bricks = bricks}
+targetVersion = id
+addVersionButton(id)
+return owners, bricks, fails, id
+end
+local function getSnap(owner, n)
+local v = AG.versions[n]
+if not v or not v.data[owner] then return nil end
+return {blocks = v.data[owner], time = v.time}
+end
+local function missingFor(owner, n)
+local snap = getSnap(owner, n)
+if not snap then return nil end
+local present = keyMap(readBlocks(ownerFolder(owner)))
+for k, v in pairs(keyMap(readBlocks(ownerFolder(LP.Name)))) do
+present[k] = v
+end
+local miss, seen = {}, {}
+for _, rec in ipairs(snap.blocks) do
+local pos = recPos(rec)
+local k = pos and keyOf(pos)
+if k and not present[k] and not seen[k] then
+seen[k] = true
+miss[#miss + 1] = rec
+end
+end
+return miss, #snap.blocks
+end
+local function collectServerMissing(n)
+local v = AG.versions[n]
+if not v then return {}, 0, 0 end
+local all, owners, total = {}, 0, 0
+for owner in pairs(v.data) do
+owners += 1
+local miss, count = missingFor(owner, n)
+total += count
+for _, rec in ipairs(miss or {}) do all[#all + 1] = rec end
+end
+return all, owners, total
+end
+local function getPaintRemote()
+local char = LP.Character
+local hrp = char and char:FindFirstChild("HumanoidRootPart")
+if not (char and hrp) then return nil end
+local tool = char:FindFirstChild("Paint") or (LP.Backpack and LP.Backpack:FindFirstChild("Paint"))
+if not tool then return nil end
+if tool.Parent ~= char then
+local hum = char:FindFirstChildOfClass("Humanoid")
+if hum then hum:EquipTool(tool) else tool.Parent = char end
+task.wait(0.4)
+end
+local sc = tool:WaitForChild("Script", 5)
+return sc and sc:WaitForChild("Event", 5), hrp
+end
+local function sameColor(a, b)
+return math.abs(a.R - b.R) + math.abs(a.G - b.G) + math.abs(a.B - b.B) < 0.02
+end
+local function repaintAppearance(owner, n)
+local snap = getSnap(owner, n)
+if not snap then return 0 end
+local folder = ownerFolder(LP.Name)
+if not folder then return 0 end
+local byKey = keyMap(snap.blocks)
+local remote = getPaintRemote()
+if not remote then return 0 end
+local fixed = 0
+for _, part in ipairs(folder:GetDescendants()) do
+if part:IsA("BasePart") and not AG.restoring then
+local rec = byKey[keyOf(part.Position)]
+if rec then
+local wantMat = rec.m or rec.mat
+local c = rec.c or rec.color
+local wantColor = (type(c) == "table" and #c >= 3) and Color3.fromRGB(c[1], c[2], c[3]) or nil
+if type(wantMat) == "string" and wantMat ~= "" and part.Material.Name:lower() ~= wantMat:lower() then
+pcall(function()
+remote:FireServer(part, Enum.NormalId.Top, part.Position, "material", nil, wantMat:lower(), "")
+end)
+fixed += 1
+setStatus("Anti-Grief: restoring material " .. fixed)
+task.wait(0.05)
+end
+if wantColor and not sameColor(part.Color, wantColor) then
+pcall(function()
+remote:FireServer(part, Enum.NormalId.Top, part.Position, "color", wantColor, "smooth", "")
+end)
+fixed += 1
+setStatus("Anti-Grief: restoring color " .. fixed)
+task.wait(0.05)
+end
+end
+end
+end
+return fixed
+end
+local function restoreBlocks(miss)
+if AG.restoring then return end
+local char = LP.Character
+local hrp = char and char:FindFirstChild("HumanoidRootPart")
+local tool = char and (char:FindFirstChild("Build") or (LP.Backpack and LP.Backpack:FindFirstChild("Build")))
+if not hrp or not tool then
+setStatus("Anti-Grief: equip the Build tool first")
+return
+end
+if tool.Parent ~= char then tool.Parent = char end
+AG.restoring = true
+table.sort(miss, function(a, b)
+local pa, pb = recPos(a), recPos(b)
+if pa.Y ~= pb.Y then return pa.Y < pb.Y end
+if pa.X ~= pb.X then return pa.X < pb.X end
+return pa.Z < pb.Z
+end)
+local done = 0
+for _, rec in ipairs(miss) do
+if not AG.restoring or _AB.stopped then break end
+local pos = recPos(rec)
+local color = Color3.fromRGB(table.unpack(rec.c or rec.color or {255, 255, 255}))
+local sz = rec.s or rec.size
+local bsize = (type(sz) == "table" and #sz >= 3) and Vector3.new(sz[1], sz[2], sz[3]) or nil
+local ok = pcall(_AB.buildblock, pos, rec.m or rec.mat, color, nil, bsize, nil, rec.o or rec.origmat, rec.sp or rec.sprayed, rec.a or rec.anchored, rec.cc or rec.collide)
+if ok then done += 1 end
+setStatus("Anti-Grief: rebuilding " .. done .. "/" .. #miss)
+task.wait(_AB.buildSpeed or 0.05)
+end
+AG.restoring = false
+setStatus("Anti-Grief: rebuilt " .. done .. " of " .. #miss .. " bricks")
+end
+local function checkAll()
+local root = workspace:FindFirstChild("Bricks")
+if not root then return end
+for owner, last in pairs(AG.lastCount) do
+local folder = root:FindFirstChild(owner)
+local now = folder and #readBlocks(folder) or 0
+local lost = last - now
+if lost >= AG.mass and os.time() - AG.lastAlert > 60 then
+AG.lastAlert = os.time()
+local msg = tostring(lost) .. " bricks of " .. owner .. " disappeared"
+notifyAll("Anti-Grief", msg)
+pcall(function()
+local ch = game:GetService("TextChatService").TextChannels:FindFirstChild("RBXGeneral")
+if ch then ch:SendAsync("[Anti-Grief] " .. msg) end
+end)
+end
+AG.lastCount[owner] = now
+end
+end
+local function saveSlot()
+local owners, bricks, fails, id = captureVersion()
+local extra = fails > 0 and (" (" .. fails .. " unreadable)") or ""
+setStatus("Anti-Grief: version " .. id .. " created, " .. bricks .. " bricks from " .. owners .. " builders" .. extra)
+end
+AGgroup:AddToggle({
+Name = "Auto Snapshot (new version every 5 min)",
+Info = "Creates a new version of the whole server every 5 minutes, with its own button",
+Default = false,
+Callback = function(v)
+AG.snapAuto = v
+if v then
+task.spawn(function()
+while AG.snapAuto do
+saveSlot()
+local t0 = os.time()
+while AG.snapAuto and os.time() - t0 < AG.snapEvery do task.wait(1) end
+end
+end)
+end
+end,
+})
+AGgroup:AddToggle({
+Name = "Auto Detect (griefing alerts)",
+Info = "Checks every 30 seconds and alerts when a builder loses many bricks at once",
+Default = false,
+Callback = function(v)
+AG.detectAuto = v
+if v then
+task.spawn(function()
+while AG.detectAuto do
+checkAll()
+task.wait(AG.detectEvery)
+end
+end)
+end
+end,
+})
+AGgroup:AddButton({
+Name = "SNAPSHOT NOW (new version)",
+Info = "Creates a new version of the whole server, with its own button below. Lost when you leave this server",
+Callback = function() saveSlot() end,
+})
+local ownerBox = AGgroup:AddTextbox({
+Placeholder = "Owner to restore (empty = you)",
+Info = "Whose saved version to use. Restores always land in YOUR bricks",
+Callback = function(t)
+local v = tostring(t or ""):gsub("^%s+", ""):gsub("%s+$", "")
+targetOwner = v ~= "" and v or LP.Name
+end,
+})
+
+AGgroup:AddButton({
+Name = "CHECK VERSION",
+Info = "Compares your current bricks with the chosen version and reports what is missing",
+Callback = function()
+if not targetVersion then setStatus("Anti-Grief: create a snapshot first") return end
+local miss, total = missingFor(targetOwner, targetVersion)
+if not miss then
+setStatus("Anti-Grief: " .. (targetVersion and ("version " .. targetVersion) or "no version selected") .. " has no data for " .. targetOwner)
+return
+end
+setStatus("Anti-Grief: " .. #miss .. " of " .. total .. " bricks missing in version " .. targetVersion)
+end,
+})
+AGgroup:AddButton({
+Name = "RESTORE VERSION",
+Info = "Rebuilds the missing bricks of this owner's version and repaints their color and material",
+Callback = function()
+if not targetVersion then setStatus("Anti-Grief: create a snapshot first") return end
+local miss = missingFor(targetOwner, targetVersion)
+if not miss then
+setStatus("Anti-Grief: " .. (targetVersion and ("version " .. targetVersion) or "no version selected") .. " has no data for " .. targetOwner)
+return
+end
+task.spawn(function()
+if #miss > 0 then restoreBlocks(miss) end
+local fixed = repaintAppearance(targetOwner, targetVersion)
+setStatus("Anti-Grief: restore done, " .. fixed .. " color/material fixes")
+end)
+end,
+})
+AGgroup:AddButton({
+Name = "RESTORE SERVER",
+Info = "Rebuilds the missing bricks of EVERY builder in this version (into your bricks) and repaints your color and material",
+Callback = function()
+if not targetVersion then setStatus("Anti-Grief: create a snapshot first") return end
+local all, owners = collectServerMissing(targetVersion)
+if owners == 0 then
+setStatus("Anti-Grief: version " .. targetVersion .. " is empty")
+return
+end
+task.spawn(function()
+if #all > 0 then
+setStatus("Anti-Grief: " .. #all .. " missing bricks across " .. owners .. " builders")
+restoreBlocks(all)
+end
+local fixed = 0
+for owner in pairs(AG.versions[targetVersion] and AG.versions[targetVersion].data or {}) do
+fixed += repaintAppearance(owner, targetVersion)
+end
+setStatus("Anti-Grief: server restore done, " .. #all .. " bricks rebuilt, " .. fixed .. " fixes")
+end)
+end,
+})
+AGgroup:AddButton({
+Name = "FIX APPEARANCE ONLY",
+Info = "Repaints only the color and material of bricks that changed, without rebuilding anything",
+Callback = function()
+task.spawn(function()
+if not targetVersion then setStatus("Anti-Grief: create a snapshot first") return end
+local fixed = repaintAppearance(targetOwner, targetVersion)
+setStatus("Anti-Grief: " .. fixed .. " color/material fixes")
+end)
+end,
+})
+AGgroup:AddButton({
+Name = "STOP RESTORE",
+Info = "Stops a restore in progress",
+Callback = function() AG.restoring = false end,
 })
 end)
 __x(function()
