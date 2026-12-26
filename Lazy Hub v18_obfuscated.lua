@@ -19004,6 +19004,81 @@ end
 end,
 })
 end
+-- ===== per-server persistence on this device =====
+-- LegacyService/Snapshots/<JobId>/index.json and v<id>.json
+-- a server's versions are read back when you come to the same JobId again
+local SNAP_ROOT = "LegacyService/Snapshots"
+local function ensureFolder(path)
+pcall(function()
+if makefolder and not (isfolder and isfolder(path)) then
+makefolder(path)
+end
+end)
+end
+local function serverDir(jobId)
+return SNAP_ROOT .. "/" .. tostring(jobId)
+end
+local function saveVersionFile(id)
+local v = AG.versions[id]
+if not v or not writefile then return false end
+ensureFolder("LegacyService")
+ensureFolder(SNAP_ROOT)
+local dir = serverDir(game.JobId)
+ensureFolder(dir)
+local ok = pcall(writefile, dir .. "/v" .. id .. ".json", HttpService:JSONEncode({
+id = id, time = v.time, owners = v.owners, bricks = v.bricks, data = v.data,
+}))
+if not ok then return false end
+local index = {}
+for vid, ver in pairs(AG.versions) do
+index[#index + 1] = {id = vid, time = ver.time, owners = ver.owners, bricks = ver.bricks}
+end
+table.sort(index, function(a, b) return a.id < b.id end)
+pcall(writefile, dir .. "/index.json", HttpService:JSONEncode(index))
+return true
+end
+local function readFileSafe(path)
+if not (isfile and readfile and isfile(path)) then return nil end
+local ok, txt = pcall(readfile, path)
+return ok and txt or nil
+end
+local function loadSavedForThisServer()
+local dir = serverDir(game.JobId)
+local idxTxt = readFileSafe(dir .. "/index.json")
+if not idxTxt then return 0 end
+local okI, index = pcall(function() return HttpService:JSONDecode(idxTxt) end)
+if not okI or type(index) ~= "table" then return 0 end
+local loaded = 0
+for _, entry in ipairs(index) do
+local txt = readFileSafe(dir .. "/v" .. tostring(entry.id) .. ".json")
+local okV, ver = pcall(function() return txt and HttpService:JSONDecode(txt) end)
+if okV and type(ver) == "table" and type(ver.data) == "table" then
+AG.versions[entry.id] = {time = ver.time, data = ver.data, owners = ver.owners, bricks = ver.bricks}
+AG.nextId = math.max(AG.nextId, entry.id)
+addVersionButton(entry.id)
+targetVersion = entry.id
+loaded += 1
+end
+end
+return loaded
+end
+local function listSavedServers()
+local out = {}
+if not (listfiles and isfolder and isfolder(SNAP_ROOT)) then return out end
+local ok, paths = pcall(listfiles, SNAP_ROOT)
+if not ok or type(paths) ~= "table" then return out end
+for _, p in ipairs(paths) do
+local jobId = tostring(p):match("([^/\\]+)$")
+local idxTxt = jobId and readFileSafe(serverDir(jobId) .. "/index.json")
+if idxTxt then
+local okI, index = pcall(function() return HttpService:JSONDecode(idxTxt) end)
+if okI and type(index) == "table" then
+out[#out + 1] = {jobId = jobId, versions = #index}
+end
+end
+end
+return out
+end
 -- every snapshot creates the next version (one button each)
 local function captureVersion(n)
 local root = workspace:FindFirstChild("Bricks")
@@ -19047,6 +19122,7 @@ local id = AG.nextId
 AG.versions[id] = {time = os.time(), data = data, owners = owners, bricks = bricks}
 targetVersion = id
 addVersionButton(id)
+pcall(saveVersionFile, id)
 return owners, bricks, fails, id
 end
 local function getSnap(owner, n)
@@ -19345,6 +19421,26 @@ AGgroup:AddButton({
 Name = "STOP RESTORE",
 Info = "Stops a restore in progress",
 Callback = function() AG.restoring = false end,
+})
+local restored = loadSavedForThisServer()
+if restored > 0 then
+setStatus("Anti-Grief: loaded " .. restored .. " saved versions of this server")
+end
+AGgroup:AddButton({
+Name = "SHOW SAVED SERVERS",
+Info = "Lists every server that has saved versions on this device (by JobId) and how many",
+Callback = function()
+local list = listSavedServers()
+if #list == 0 then
+setStatus("Anti-Grief: no saved servers on this device yet")
+return
+end
+local parts = {}
+for _, sv in ipairs(list) do
+parts[#parts + 1] = string.sub(sv.jobId, 1, 8) .. " (" .. sv.versions .. ")"
+end
+setStatus("Anti-Grief saved servers: " .. table.concat(parts, ", "))
+end,
 })
 end)
 __x(function()
