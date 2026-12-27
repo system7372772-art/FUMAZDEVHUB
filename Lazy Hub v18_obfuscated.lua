@@ -27096,14 +27096,7 @@ end
 end)
 connectRipples(main, container, Color3.fromRGB(200, 222, 242))
 end
-local fxBuilders = {
-Aqua = startAquaFx,
-Retro = startRetroFx,
-Wii = startWiiFx,
-Relax = startRelaxFx,
-Cafeteria = startCafeFx,
-Realistic = startRealisticFx,
-}
+local fxBuilders = {}
 local function applyThemeNow(name)
 local target = themes[name]
 if not target or name == currentName then
