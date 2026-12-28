@@ -1,3 +1,4 @@
+_G.legacyserviceloaded = false
 local __x = (function()
 local errs = {}
 pcall(function()
@@ -29512,4 +29513,6 @@ end)
 end
 })
 end)
+pcall(function() if getgenv then getgenv().legacyserviceloaded = true end end)
+_G.legacyserviceloaded = true
 return Library
