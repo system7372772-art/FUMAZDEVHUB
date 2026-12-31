@@ -6325,13 +6325,170 @@ Side = "Right"
 end)
 __x(function()
 local HttpService = game:GetService("HttpService")
+local StarterGui = game:GetService("StarterGui")
+local LP = game:GetService("Players").LocalPlayer
+local DIR = "LegacyService/Addons"
+local ENABLED_FILE = DIR .. "/enabled.json"
+local M = {loaded = {}, enabled = {}, toggles = {}}
+local function notify(title, text)
+pcall(function() StarterGui:SetCore("SendNotification", {Title = title, Text = text, Duration = 6}) end)
+end
+local function ensure(path)
+pcall(function()
+if makefolder and not (isfolder and isfolder(path)) then makefolder(path) end
+end)
+end
+local function readText(path)
+if not (isfile and readfile and isfile(path)) then return nil end
+local ok, t = pcall(readfile, path)
+return ok and t or nil
+end
+local function writeText(path, text)
+if not writefile then return false end
+return (pcall(writefile, path, text))
+end
+local function loadEnabled()
+local t = readText(ENABLED_FILE)
+if not t then return end
+local ok, d = pcall(function() return HttpService:JSONDecode(t) end)
+if ok and type(d) == "table" then M.enabled = d end
+end
+local function saveEnabled()
+ensure("LegacyService")
+ensure(DIR)
+writeText(ENABLED_FILE, HttpService:JSONEncode(M.enabled))
+end
+-- what an addon receives: its own groups and helpers, never Legacy Service's source
+local function makeApi(name)
+local api = {}
+api.name = name
+api.Library = Library
+api.LocalPlayer = LP
+api.Group = function(groupName, info, side)
+return NS:AddGroup({Name = groupName, Info = info or "", Side = side or "Right"})
+end
+api.Notify = function(title, text)
+notify(title or name, text or "")
+end
+api.AutoBuild = function() return _G.LegacyAutoBuild end
+return api
+end
+local function parseAddon(code)
+local fn, err = loadstring(code)
+if not fn then return nil, "compile error: " .. tostring(err) end
+local ok, result = pcall(fn)
+if not ok then return nil, "runtime error: " .. tostring(result) end
+if type(result) ~= "table" then return nil, "an addon must return a table" end
+return result
+end
+local function startAddon(name, code)
+local addon, err = parseAddon(code)
+if not addon then
+notify("Addon " .. name, err)
+return false, err
+end
+local api = makeApi(name)
+local okLoad, errLoad = pcall(function()
+if addon.onLoad then addon.onLoad(api) end
+end)
+if not okLoad then
+notify("Addon " .. name, "onLoad error: " .. tostring(errLoad))
+return false, errLoad
+end
+M.loaded[name] = {addon = addon, api = api}
+return true
+end
+local function stopAddon(name)
+local e = M.loaded[name]
+if e and e.addon.onUnload then
+pcall(e.addon.onUnload, e.api)
+end
+M.loaded[name] = nil
+end
+local function safeName(name)
+local s = tostring(name):gsub("[^%w%s%-_]", ""):sub(1, 40)
+if s == "" then s = "addon" end
+return s
+end
+local function listFiles()
+local out = {}
+if not (listfiles and isfolder and isfolder(DIR)) then return out end
+local ok, paths = pcall(listfiles, DIR)
+if not ok or type(paths) ~= "table" then return out end
+for _, p in ipairs(paths) do
+local fname = tostring(p):match("([^/\\]+)$")
+if fname and fname:sub(-4) == ".lua" then
+out[#out + 1] = fname:sub(1, -5)
+end
+end
+table.sort(out)
+return out
+end
+local function ensureToggle(name)
+if M.toggles[name] then return end
+M.toggles[name] = true
+local group = NS:AddGroup({Name = "Addon: " .. name, Info = "Turn this addon on or off", Side = "Right"})
+group:AddToggle({
+Name = name,
+Info = "On loads the addon, off unloads it. Its groups stay until you restart",
+Default = M.enabled[name] ~= false,
+Callback = function(v)
+M.enabled[name] = v
+saveEnabled()
+if v then
+local code = readText(DIR .. "/" .. name .. ".lua")
+if code then startAddon(name, code) end
+else
+stopAddon(name)
+end
+end,
+})
+end
+M.importCode = function(name, code)
+ensure("LegacyService")
+ensure(DIR)
+local safe = safeName(name)
+if not writeText(DIR .. "/" .. safe .. ".lua", code) then
+return false, "this executor has no writefile"
+end
+M.enabled[safe] = true
+saveEnabled()
+ensureToggle(safe)
+return startAddon(safe, code)
+end
+M.deleteFile = function(name)
+local safe = safeName(name)
+stopAddon(safe)
+if delfile and isfile and isfile(DIR .. "/" .. safe .. ".lua") then
+pcall(delfile, DIR .. "/" .. safe .. ".lua")
+end
+M.enabled[safe] = nil
+saveEnabled()
+end
+M.list = listFiles
+M.readCode = function(name)
+return readText(DIR .. "/" .. safeName(name) .. ".lua")
+end
+-- startup: load what was enabled last time
+loadEnabled()
+for _, name in ipairs(listFiles()) do
+ensureToggle(name)
+if M.enabled[name] ~= false then
+local code = readText(DIR .. "/" .. name .. ".lua")
+if code then startAddon(name, code) end
+end
+end
+_G.LegacyServiceAddons = M
+end)
+__x(function()
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local TweenSvc = game:GetService("TweenService")
 local UIS = game:GetService("UserInputService")
 local LP = Players.LocalPlayer
 local WORKSHOP_URL = "https://workspacbuild.system-7372772.workers.dev"
 local MAX_PREVIEW_PARTS = 350
-local CARD_W, CARD_H = 200, 244
+local CARD_W, CARD_H = 200, 250
 local GREEN = Color3.fromRGB(60, 170, 80)
 local BLUE = Color3.fromRGB(26, 159, 255)
 local RED = Color3.fromRGB(190, 60, 60)
@@ -6347,7 +6504,8 @@ local cardList = {}
 local sortIndex = 1
 local tabMode = "browse"
 local searchText = ""
-local wsGui, wsMain, wsList, wsSearch, wsStatus, wsName, wsJson, tabBrowse, tabMine, sortBtn, countLbl
+local previewOn = true
+local wsGui, wsList, wsSearch, wsStatus, wsName, wsJson, wsDesc, wsImg, previewBtn, tabBrowse, tabMine, tabAddons, sortBtn, countLbl, pubFrame, buildRow, addonRow
 local pendingJson = nil
 local CLIP_MARK = "[Clipboard JSON loaded]"
 
@@ -6370,7 +6528,7 @@ if wsStatus then wsStatus.Text = t end
 end
 local function mkCorner(p, r)
 local c = Instance.new("UICorner")
-c.CornerRadius = UDim.new(0, r or 4)
+c.CornerRadius = UDim.new(0, r or 6)
 c.Parent = p
 return c
 end
@@ -6393,12 +6551,8 @@ Library._style.surfaceGradient(b)
 Library._style.innerBevel(b)
 end)
 local hover = color:Lerp(Color3.new(1, 1, 1), 0.15)
-b.MouseEnter:Connect(function()
-TweenSvc:Create(b, TweenInfo.new(0.12), {BackgroundColor3 = hover}):Play()
-end)
-b.MouseLeave:Connect(function()
-TweenSvc:Create(b, TweenInfo.new(0.14), {BackgroundColor3 = color}):Play()
-end)
+b.MouseEnter:Connect(function() TweenSvc:Create(b, TweenInfo.new(0.12), {BackgroundColor3 = hover}):Play() end)
+b.MouseLeave:Connect(function() TweenSvc:Create(b, TweenInfo.new(0.14), {BackgroundColor3 = color}):Play() end)
 return b
 end
 local function parseBlocks(json)
@@ -6413,7 +6567,7 @@ return Color3.fromRGB(180, 180, 180)
 end
 local function buildPreview(parent, json)
 local vp = Instance.new("ViewportFrame")
-vp.Size = UDim2.new(1, 0, 0, 130)
+vp.Size = UDim2.new(1, 0, 1, 0)
 vp.BackgroundColor3 = Color3.fromRGB(14, 18, 24)
 vp.BorderSizePixel = 0
 vp.Parent = parent
@@ -6466,14 +6620,20 @@ local function importBuild(name, json)
 pcall(function()
 if makefolder and not (isfolder and isfolder("TCOLSaves")) then makefolder("TCOLSaves") end
 end)
-if not writefile then
-setStatus("Import needs writefile, use COPY instead")
-return
-end
+if not writefile then setStatus("Import needs writefile, use COPY instead") return end
 local safe = tostring(name):gsub("[^%w%s%-_]", ""):sub(1, 40)
 if safe == "" then safe = "workshop" end
 local ok = pcall(writefile, "TCOLSaves/" .. safe .. ".json", json)
 setStatus(ok and ("Imported to Auto Build as " .. safe) or "Import failed")
+end
+local function copyText(text, label)
+local fn = setclipboard or toclipboard or set_clipboard
+if fn then
+pcall(fn, text)
+setStatus("Copied " .. label)
+else
+setStatus("This executor has no clipboard")
+end
 end
 local function applyVisible()
 local q = tostring(searchText or ""):lower()
@@ -6487,7 +6647,7 @@ end)
 local shown = 0
 for i, c in ipairs(ordered) do
 c.frame.LayoutOrder = i
-local matchTab = tabMode == "browse" or c.mine
+local matchTab = (tabMode == "mine" and c.mine) or (tabMode == "browse") or (tabMode == "addons")
 local matchSearch = q == "" or c.name:find(q, 1, true) ~= nil or c.author:find(q, 1, true) ~= nil
 c.frame.Visible = matchTab and matchSearch
 if c.frame.Visible then shown += 1 end
@@ -6496,9 +6656,7 @@ if countLbl then countLbl.Text = shown .. " entries matching filters" end
 if sortBtn then sortBtn.Text = "Sort: " .. SORTS[sortIndex] end
 end
 local function clearCards()
-for _, c in ipairs(cardList) do
-pcall(function() c.frame:Destroy() end)
-end
+for _, c in ipairs(cardList) do pcall(function() c.frame:Destroy() end) end
 cardList = {}
 end
 local function removeCard(id)
@@ -6510,7 +6668,37 @@ break
 end
 end
 end
-local function makeCard(it)
+local function deleteButton(card, it, onGone)
+local armed = false
+local delBtn = libButton(card, "DELETE", UDim2.new(1, -10, 0, 24), UDim2.new(0, 5, 1, -29), RED)
+delBtn.MouseButton1Click:Connect(function()
+if not armed then
+armed = true
+delBtn.Text = "CONFIRM DELETE"
+task.delay(4, function()
+if delBtn.Parent and armed then
+armed = false
+delBtn.Text = "DELETE"
+end
+end)
+return
+end
+armed = false
+task.spawn(function()
+local res, code = wsRequest("DELETE", "/builds/" .. tostring(it.id) .. "?authorId=" .. tostring(LP.UserId))
+if code == 200 then
+removeCard(it.id)
+if onGone then onGone(it) end
+setStatus("Deleted " .. tostring(it.name))
+else
+delBtn.Text = "DELETE"
+setStatus("Delete failed (" .. tostring(code or res) .. ")")
+end
+end)
+end)
+return delBtn
+end
+local function makeCard(it, kind)
 local mine = (it.authorId ~= nil and tostring(it.authorId) == tostring(LP.UserId)) or (it.authorId == nil and tostring(it.author) == LP.Name)
 local card = Instance.new("Frame")
 card.Size = UDim2.fromOffset(CARD_W, CARD_H)
@@ -6526,14 +6714,14 @@ holder.BorderSizePixel = 0
 holder.ClipsDescendants = true
 holder.Parent = card
 mkCorner(holder, 6)
-local loading = Instance.new("TextLabel")
-loading.Size = UDim2.new(1, 0, 1, 0)
-loading.BackgroundTransparency = 1
-loading.Text = "loading 3D..."
-loading.TextColor3 = STEAM_SUB
-loading.Font = Enum.Font.Gotham
-loading.TextSize = 12
-loading.Parent = holder
+local hint = Instance.new("TextLabel")
+hint.Size = UDim2.new(1, 0, 1, 0)
+hint.BackgroundTransparency = 1
+hint.Text = kind == "addon" and "addon" or "loading 3D..."
+hint.TextColor3 = STEAM_SUB
+hint.Font = Enum.Font.Gotham
+hint.TextSize = 12
+hint.Parent = holder
 local nameLbl = Instance.new("TextLabel")
 nameLbl.Size = UDim2.new(1, -10, 0, 18)
 nameLbl.Position = UDim2.fromOffset(6, 140)
@@ -6556,90 +6744,92 @@ authLbl.TextSize = 11
 authLbl.TextXAlignment = Enum.TextXAlignment.Left
 authLbl.TextTruncate = Enum.TextTruncate.AtEnd
 authLbl.Parent = card
+local descLbl = Instance.new("TextLabel")
+descLbl.Size = UDim2.new(1, -10, 0, 14)
+descLbl.Position = UDim2.fromOffset(6, 176)
+descLbl.BackgroundTransparency = 1
+descLbl.Text = tostring(it.description or "")
+descLbl.TextColor3 = STEAM_SUB
+descLbl.Font = Enum.Font.Gotham
+descLbl.TextSize = 10
+descLbl.TextXAlignment = Enum.TextXAlignment.Left
+descLbl.TextTruncate = Enum.TextTruncate.AtEnd
+descLbl.Parent = card
+local hasImage = it.imageId ~= nil and tostring(it.imageId) ~= "" and tostring(it.imageId) ~= "0"
+if hasImage then
+hint:Destroy()
+local img = Instance.new("ImageLabel")
+img.Size = UDim2.new(1, 0, 1, 0)
+img.BackgroundTransparency = 1
+img.Image = "rbxassetid://" .. tostring(it.imageId)
+img.ScaleType = Enum.ScaleType.Fit
+img.Parent = holder
+elseif kind == "build" and it.preview == false then
+hint.Text = "No 3D preview"
+end
 local function fetchJson(cb)
 task.spawn(function()
 local res, code = wsRequest("GET", "/builds/" .. tostring(it.id))
 if code == 200 and res then cb(res) else setStatus("Could not download " .. tostring(it.name)) end
 end)
 end
-local importBtn = libButton(card, "IMPORT", UDim2.new(0.5, -8, 0, 24), UDim2.fromOffset(5, 180), GREEN)
-local copyBtn = libButton(card, "COPY", UDim2.new(0.5, -8, 0, 24), UDim2.new(0.5, 3, 0, 180), BLUE)
-importBtn.MouseButton1Click:Connect(function()
-fetchJson(function(json) importBuild(it.name, json) end)
+local entry = {frame = card, id = it.id, name = tostring(it.name):lower(), author = tostring(it.author):lower(), time = tonumber(it.date) or 0, mine = mine, kind = kind}
+if kind == "addon" then
+local installBtn = libButton(card, "INSTALL", UDim2.new(0.5, -8, 0, 24), UDim2.fromOffset(5, 200), GREEN)
+local copyBtn = libButton(card, "COPY", UDim2.new(0.5, -8, 0, 24), UDim2.new(0.5, 3, 0, 200), BLUE)
+installBtn.MouseButton1Click:Connect(function()
+fetchJson(function(code)
+local ok, err = _G.LegacyServiceAddons and _G.LegacyServiceAddons.importCode(it.name, code)
+if ok then setStatus("Installed " .. tostring(it.name)) else setStatus("Install failed: " .. tostring(err or "addons not loaded")) end
 end)
-copyBtn.MouseButton1Click:Connect(function()
-fetchJson(function(json)
-local fn = setclipboard or toclipboard or set_clipboard
-if fn then
-pcall(fn, json)
-setStatus("Copied " .. tostring(it.name))
+end)
+copyBtn.MouseButton1Click:Connect(function() fetchJson(function(code) copyText(code, tostring(it.name)) end) end)
+if mine then deleteButton(card, it, function(gone) if _G.LegacyServiceAddons then _G.LegacyServiceAddons.deleteFile(gone.name) end end) end
 else
-setStatus("This executor has no clipboard")
-end
-end)
-end)
-local entry = {frame = card, id = it.id, name = tostring(it.name):lower(), author = tostring(it.author):lower(), time = tonumber(it.date) or 0, mine = mine}
-if mine then
-local armed = false
-local delBtn = libButton(card, "DELETE", UDim2.new(1, -10, 0, 24), UDim2.fromOffset(5, 212), RED)
-delBtn.MouseButton1Click:Connect(function()
-if not armed then
-armed = true
-delBtn.Text = "CONFIRM DELETE"
-task.delay(4, function()
-if delBtn.Parent and armed then
-armed = false
-delBtn.Text = "DELETE"
-end
-end)
-return
-end
-armed = false
-task.spawn(function()
-local res, code = wsRequest("DELETE", "/builds/" .. tostring(it.id) .. "?authorId=" .. tostring(LP.UserId))
-if code == 200 then
-removeCard(it.id)
-setStatus("Deleted " .. tostring(it.name))
-else
-delBtn.Text = "DELETE"
-setStatus("Delete failed (" .. tostring(code or res) .. ")")
-end
-end)
-end)
-end
+local importBtn = libButton(card, "IMPORT", UDim2.new(0.5, -8, 0, 24), UDim2.fromOffset(5, 200), GREEN)
+local copyBtn = libButton(card, "COPY", UDim2.new(0.5, -8, 0, 24), UDim2.new(0.5, 3, 0, 200), BLUE)
+importBtn.MouseButton1Click:Connect(function() fetchJson(function(json) importBuild(it.name, json) end) end)
+copyBtn.MouseButton1Click:Connect(function() fetchJson(function(json) copyText(json, tostring(it.name)) end) end)
+if mine then deleteButton(card, it) end
+if not hasImage and it.preview ~= false then
 task.spawn(function()
 local res, code = wsRequest("GET", "/builds/" .. tostring(it.id))
 if not card.Parent then return end
-loading:Destroy()
+hint:Destroy()
 if code == 200 and res then buildPreview(holder, res) end
 end)
+end
+end
 cardList[#cardList + 1] = entry
 end
 local function refreshList()
-setStatus("Loading workshop...")
+local kind = tabMode == "addons" and "addon" or "build"
+setStatus("Loading " .. (kind == "addon" and "addons" or "builds") .. "...")
 task.spawn(function()
-local res, code = wsRequest("GET", "/builds")
+local res, code = wsRequest("GET", kind == "addon" and "/builds?kind=addon" or "/builds")
 if code ~= 200 or not res then
 setStatus("Could not load the workshop (" .. tostring(code or res) .. ")")
 return
 end
 local ok, items = pcall(function() return HttpService:JSONDecode(res) end)
-if not ok or type(items) ~= "table" then
-setStatus("Bad list response")
-return
-end
+if not ok or type(items) ~= "table" then setStatus("Bad list response") return end
 clearCards()
-for _, it in ipairs(items) do makeCard(it) end
+for _, it in ipairs(items) do makeCard(it, kind) end
 applyVisible()
-setStatus(#items .. " builds on the workshop")
+setStatus(#items .. " " .. (kind == "addon" and "addons" or "builds") .. " on the workshop")
 end)
+end
+local function postBody(name, kind, payload)
+local data = {name = name, author = LP.Name, authorId = tostring(LP.UserId), kind = kind}
+for k, v in pairs(payload) do data[k] = v end
+return HttpService:JSONEncode(data)
 end
 local function postBuild(name, json, onOk)
 local okJ = pcall(function() HttpService:JSONDecode(json) end)
 if not okJ then setStatus("That JSON is not valid") return end
 setStatus("Publishing " .. name .. "...")
 task.spawn(function()
-local body = HttpService:JSONEncode({name = name, author = LP.Name, authorId = tostring(LP.UserId), build = json})
+local body = postBody(name, "build", {build = json, imageId = wsImg.Text, preview = previewOn})
 local res, code = wsRequest("POST", "/builds", body)
 if code == 201 then
 setStatus("Published " .. name)
@@ -6656,10 +6846,7 @@ if pendingJson and json == CLIP_MARK then json = pendingJson end
 local name = tostring(wsName.Text or "")
 if json == "" then setStatus("Paste the build JSON first") return end
 if name == "" then name = "Untitled" end
-postBuild(name, json, function()
-wsJson.Text = ""
-pendingJson = nil
-end)
+postBuild(name, json, function() wsJson.Text = "" pendingJson = nil end)
 end
 local function publishSelected()
 local ab = _G.LegacyAutoBuild
@@ -6670,6 +6857,28 @@ local path = "TCOLSaves/" .. tostring(sel) .. ".json"
 local okR, json = pcall(readfile, path)
 if not okR or type(json) ~= "string" or json == "" then setStatus("Could not read " .. path) return end
 postBuild(tostring(sel), json)
+end
+local function publishAddon()
+local code = tostring(wsJson.Text or "")
+if pendingJson and code == CLIP_MARK then code = pendingJson end
+local name = tostring(wsName.Text or "")
+if code == "" then setStatus("Paste the addon code first") return end
+if name == "" then setStatus("Give your addon a name") return end
+local okC = loadstring(code)
+if not okC then setStatus("The code does not compile, check it before publishing") return end
+setStatus("Publishing addon " .. name .. "...")
+task.spawn(function()
+local body = postBody(name, "addon", {build = code, description = wsDesc.Text, imageId = wsImg.Text})
+local res, code2 = wsRequest("POST", "/builds", body)
+if code2 == 201 then
+setStatus("Published addon " .. name)
+wsJson.Text = ""
+pendingJson = nil
+refreshList()
+else
+setStatus("Publish failed (" .. tostring(code2 or res) .. ")")
+end
+end)
 end
 local function readClipboard()
 local env = (getgenv and getgenv()) or _G
@@ -6712,14 +6921,20 @@ local function setTab(mode)
 tabMode = mode
 tabBrowse.BackgroundColor3 = mode == "browse" and BLUE or STEAM_PANEL
 tabMine.BackgroundColor3 = mode == "mine" and BLUE or STEAM_PANEL
-applyVisible()
+tabAddons.BackgroundColor3 = mode == "addons" and BLUE or STEAM_PANEL
+local isAddon = mode == "addons"
+buildRow.Visible = not isAddon
+addonRow.Visible = isAddon
+if pubFrame then
+pubFrame.Size = UDim2.new(1, -20, 0, 218)
+end
+refreshList()
 end
 local function buildWindow()
 local vp = workspace.CurrentCamera.ViewportSize
-local BASE_W, BASE_H = 780, 700
+local BASE_W, BASE_H = 780, 720
 local w, h = BASE_W, BASE_H
-local fit = math.min(1, (vp.X - 16) / BASE_W, (vp.Y - 40) / BASE_H)
-fit = math.max(0.3, fit)
+local fit = math.max(0.3, math.min(1, (vp.X - 16) / BASE_W, (vp.Y - 40) / BASE_H))
 wsGui = Instance.new("ScreenGui")
 wsGui.Name = "LegacyWorkshop"
 wsGui.ResetOnSpawn = false
@@ -6737,8 +6952,6 @@ local fitScale = Instance.new("UIScale")
 fitScale.Scale = fit
 fitScale.Parent = main
 mkCorner(main, 10)
-wsMain = main
--- header: big title on the left, store-page style button on the right (drag handle)
 local top = Instance.new("Frame")
 top.Size = UDim2.new(1, 0, 0, 48)
 top.BackgroundColor3 = STEAM_TOP
@@ -6779,18 +6992,17 @@ local ny = math.clamp(startAbs.Y + d.Y, 0, v.Y - 36)
 main.Position = UDim2.fromOffset(nx, ny)
 end
 end)
--- section tabs (like Steam's All / Workshop / News row)
 local tabRow = Instance.new("Frame")
 tabRow.Size = UDim2.new(1, -20, 0, 26)
 tabRow.Position = UDim2.fromOffset(10, 54)
 tabRow.BackgroundTransparency = 1
 tabRow.Parent = main
-tabBrowse = libButton(tabRow, "All", UDim2.fromOffset(60, 26), UDim2.fromOffset(0, 0), STEAM_PANEL)
-tabMine = libButton(tabRow, "Your Items", UDim2.fromOffset(96, 26), UDim2.fromOffset(66, 0), STEAM_PANEL)
-local tabWs = libButton(tabRow, "Workshop", UDim2.fromOffset(92, 26), UDim2.fromOffset(168, 0), BLUE)
+tabBrowse = libButton(tabRow, "Builds", UDim2.fromOffset(74, 26), UDim2.fromOffset(0, 0), STEAM_PANEL)
+tabMine = libButton(tabRow, "Your Items", UDim2.fromOffset(96, 26), UDim2.fromOffset(80, 0), STEAM_PANEL)
+tabAddons = libButton(tabRow, "Addons", UDim2.fromOffset(74, 26), UDim2.fromOffset(182, 0), STEAM_PANEL)
 tabBrowse.MouseButton1Click:Connect(function() setTab("browse") end)
 tabMine.MouseButton1Click:Connect(function() setTab("mine") end)
--- hero banner like Steam's "Customize your city!" block
+tabAddons.MouseButton1Click:Connect(function() setTab("addons") end)
 local banner = Instance.new("Frame")
 banner.Size = UDim2.new(1, -20, 0, 74)
 banner.Position = UDim2.fromOffset(10, 86)
@@ -6800,13 +7012,12 @@ banner.Parent = main
 mkCorner(banner, 8)
 local bannerGrad = Instance.new("UIGradient")
 bannerGrad.Color = ColorSequence.new(Color3.fromRGB(38, 74, 112), Color3.fromRGB(10, 18, 30))
-bannerGrad.Rotation = 0
 bannerGrad.Parent = banner
 local bannerTitle = Instance.new("TextLabel")
 bannerTitle.Size = UDim2.new(1, -24, 0, 22)
 bannerTitle.Position = UDim2.fromOffset(12, 8)
 bannerTitle.BackgroundTransparency = 1
-bannerTitle.Text = "Share your builds!"
+bannerTitle.Text = tabMode == "addons" and "Addons" or "Share your builds!"
 bannerTitle.TextColor3 = STEAM_TEXT
 bannerTitle.Font = Enum.Font.GothamBold
 bannerTitle.TextSize = 16
@@ -6816,7 +7027,7 @@ local bannerBody = Instance.new("TextLabel")
 bannerBody.Size = UDim2.new(1, -24, 0, 34)
 bannerBody.Position = UDim2.fromOffset(12, 32)
 bannerBody.BackgroundTransparency = 1
-bannerBody.Text = "Publish your Auto Build creations, import other people's builds, and manage the ones you uploaded."
+bannerBody.Text = "Publish Auto Build creations (with a 3D preview or an image), or share addons that add your own groups and buttons to Legacy Service."
 bannerBody.TextColor3 = STEAM_SUB
 bannerBody.Font = Enum.Font.Gotham
 bannerBody.TextSize = 12
@@ -6824,7 +7035,6 @@ bannerBody.TextWrapped = true
 bannerBody.TextXAlignment = Enum.TextXAlignment.Left
 bannerBody.TextYAlignment = Enum.TextYAlignment.Top
 bannerBody.Parent = banner
--- secondary navigation bar with search on the right
 local nav = Instance.new("Frame")
 nav.Size = UDim2.new(1, -20, 0, 34)
 nav.Position = UDim2.fromOffset(10, 168)
@@ -6832,31 +7042,28 @@ nav.BackgroundColor3 = STEAM_TOP
 nav.BorderSizePixel = 0
 nav.Parent = main
 mkCorner(nav, 8)
-local navHome = libButton(nav, "Home", UDim2.fromOffset(64, 26), UDim2.fromOffset(6, 4), STEAM_PANEL)
-navHome.MouseButton1Click:Connect(function() setTab("browse") end)
-local navRefresh = libButton(nav, "Refresh", UDim2.fromOffset(74, 26), UDim2.fromOffset(76, 4), STEAM_PANEL)
+local navRefresh = libButton(nav, "Refresh", UDim2.fromOffset(74, 26), UDim2.fromOffset(6, 4), STEAM_PANEL)
 navRefresh.MouseButton1Click:Connect(refreshList)
-wsSearch = styledBox(nav, UDim2.new(1, -206, 0, 26), UDim2.new(0, 190, 0, 26), "Search Legacy Service builds", false)
+wsSearch = styledBox(nav, UDim2.new(1, -198, 0, 26), UDim2.new(0, 190, 0, 26), "Search", false)
 wsSearch.Position = UDim2.new(1, -198, 0, 4)
 wsSearch:GetPropertyChangedSignal("Text"):Connect(function()
 searchText = wsSearch.Text
 applyVisible()
 end)
--- section heading and results line
 local heading = Instance.new("TextLabel")
 heading.Size = UDim2.new(1, -20, 0, 22)
 heading.Position = UDim2.fromOffset(10, 210)
 heading.BackgroundTransparency = 1
 heading.RichText = true
-heading.Text = "<b>Browsing: Builds</b>  <font color=\"#8f98a0\">(Import to Auto Build, or copy the JSON)</font>"
+heading.Text = "<b>Browsing: Builds and Addons</b>  <font color=\"#8f98a0\">(Import to Auto Build, install addons, or copy the code)</font>"
 heading.TextColor3 = STEAM_TEXT
 heading.Font = Enum.Font.Gotham
-heading.TextSize = 16
+heading.TextSize = 15
 heading.TextXAlignment = Enum.TextXAlignment.Left
 heading.Parent = main
 countLbl = Instance.new("TextLabel")
 countLbl.Size = UDim2.new(0.6, 0, 0, 18)
-countLbl.Position = UDim2.fromOffset(10, 234)
+countLbl.Position = UDim2.fromOffset(10, 232)
 countLbl.BackgroundTransparency = 1
 countLbl.Text = "0 entries matching filters"
 countLbl.TextColor3 = STEAM_SUB
@@ -6864,22 +7071,23 @@ countLbl.Font = Enum.Font.Gotham
 countLbl.TextSize = 12
 countLbl.TextXAlignment = Enum.TextXAlignment.Left
 countLbl.Parent = main
-sortBtn = libButton(main, "Sort: Newest", UDim2.fromOffset(168, 26), UDim2.new(1, -178, 0, 232), STEAM_PANEL)
+sortBtn = libButton(main, "Sort: Newest", UDim2.fromOffset(168, 26), UDim2.new(1, -178, 0, 230), STEAM_PANEL)
 sortBtn.MouseButton1Click:Connect(function()
 sortIndex = sortIndex % #SORTS + 1
 applyVisible()
 end)
-local listH = h - 256 - 214
+local PUB_H = 232
+local listH = h - 256 - PUB_H - 14
 wsList = Instance.new("ScrollingFrame")
 wsList.Size = UDim2.new(1, -20, 0, listH)
 wsList.Position = UDim2.fromOffset(10, 256)
 wsList.BackgroundColor3 = Color3.fromRGB(18, 22, 28)
 wsList.BorderSizePixel = 0
 wsList.ScrollBarThickness = 6
-mkCorner(wsList, 8)
 wsList.AutomaticCanvasSize = Enum.AutomaticSize.Y
 wsList.CanvasSize = UDim2.new()
 wsList.Parent = main
+mkCorner(wsList, 8)
 local grid = Instance.new("UIGridLayout")
 grid.CellSize = UDim2.fromOffset(CARD_W, CARD_H)
 grid.CellPadding = UDim2.fromOffset(8, 8)
@@ -6890,48 +7098,66 @@ local pad = Instance.new("UIPadding")
 pad.PaddingTop = UDim.new(0, 6)
 pad.PaddingBottom = UDim.new(0, 6)
 pad.Parent = wsList
--- publish panel at the bottom (kept from before)
-local pub = Instance.new("Frame")
-pub.Size = UDim2.new(1, -20, 0, 198)
-pub.Position = UDim2.new(0, 10, 1, -208)
-pub.BackgroundColor3 = STEAM_TOP
-pub.BorderSizePixel = 0
-pub.Parent = main
-mkCorner(pub, 8)
-wsName = styledBox(pub, UDim2.fromOffset(10, 8), UDim2.new(1, -20, 0, 28), "Name of your build", false)
-wsJson = styledBox(pub, UDim2.fromOffset(10, 42), UDim2.new(1, -20, 0, 52), "Paste the JSON of the selected build here", true)
+pubFrame = Instance.new("Frame")
+pubFrame.Size = UDim2.new(1, -20, 0, PUB_H)
+pubFrame.Position = UDim2.new(0, 10, 1, -(PUB_H + 8))
+pubFrame.BackgroundColor3 = STEAM_TOP
+pubFrame.BorderSizePixel = 0
+pubFrame.Parent = main
+mkCorner(pubFrame, 8)
+wsName = styledBox(pubFrame, UDim2.fromOffset(10, 8), UDim2.new(1, -20, 0, 26), "Name", false)
+wsImg = styledBox(pubFrame, UDim2.fromOffset(10, 40), UDim2.new(0.45, -10, 0, 24), "Image ID (optional)", false)
+wsDesc = styledBox(pubFrame, UDim2.new(0.45, 6, 0, 40), UDim2.new(0.55, -16, 0, 24), "Description (addons)", false)
+wsDesc.Visible = false
+previewBtn = libButton(pubFrame, "3D PREVIEW: ON", UDim2.new(0.55, -16, 0, 24), UDim2.new(0.45, 6, 0, 40), STEAM_PANEL)
+previewBtn.MouseButton1Click:Connect(function()
+previewOn = not previewOn
+previewBtn.Text = previewOn and "3D PREVIEW: ON" or "3D PREVIEW: OFF"
+end)
+wsJson = styledBox(pubFrame, UDim2.fromOffset(10, 70), UDim2.new(1, -20, 0, 52), "JSON of the build, or the addon code", true)
 local lastJsonLen = 0
 wsJson:GetPropertyChangedSignal("Text"):Connect(function()
 local t = wsJson.Text
 if t ~= CLIP_MARK then pendingJson = nil end
 local n = #t
-if n - lastJsonLen > 50 and t ~= CLIP_MARK then setStatus("Pasted " .. n .. " characters into the JSON box") end
+if n - lastJsonLen > 50 and t ~= CLIP_MARK then setStatus("Pasted " .. n .. " characters into the box") end
 lastJsonLen = n
 end)
-libButton(pub, "FROM PASTE", UDim2.new(0.5, -14, 0, 30), UDim2.fromOffset(10, 104), BLUE).MouseButton1Click:Connect(function()
+local function fromPaste()
 local txt, how = readClipboard()
 if not txt then setStatus("No clipboard reader works on this executor") return end
-local okJ = pcall(function() HttpService:JSONDecode(txt) end)
-if not okJ then setStatus("The clipboard does not contain valid JSON") return end
 pendingJson = txt
 wsJson.Text = CLIP_MARK
 setStatus("Loaded " .. #txt .. " characters from the clipboard (" .. how .. ")")
-end)
-libButton(pub, "PUBLISH", UDim2.new(0.5, -14, 0, 30), UDim2.new(0.5, 4, 0, 104), GREEN).MouseButton1Click:Connect(publish)
-libButton(pub, "PUBLISH SELECTED", UDim2.new(1, -20, 0, 30), UDim2.fromOffset(10, 140), GREEN).MouseButton1Click:Connect(publishSelected)
+end
+buildRow = Instance.new("Frame")
+buildRow.Size = UDim2.new(1, 0, 0, 56)
+buildRow.Position = UDim2.fromOffset(0, 126)
+buildRow.BackgroundTransparency = 1
+buildRow.Parent = pubFrame
+libButton(buildRow, "FROM PASTE", UDim2.new(0.5, -14, 0, 28), UDim2.fromOffset(10, 0), BLUE).MouseButton1Click:Connect(fromPaste)
+libButton(buildRow, "PUBLISH", UDim2.new(0.5, -14, 0, 28), UDim2.new(0.5, 4, 0, 0), GREEN).MouseButton1Click:Connect(publish)
+libButton(buildRow, "PUBLISH SELECTED", UDim2.new(1, -20, 0, 24), UDim2.fromOffset(10, 32), GREEN).MouseButton1Click:Connect(publishSelected)
+addonRow = Instance.new("Frame")
+addonRow.Size = UDim2.new(1, 0, 0, 56)
+addonRow.Position = UDim2.fromOffset(0, 126)
+addonRow.BackgroundTransparency = 1
+addonRow.Visible = false
+addonRow.Parent = pubFrame
+libButton(addonRow, "FROM PASTE", UDim2.new(0.5, -14, 0, 28), UDim2.fromOffset(10, 0), BLUE).MouseButton1Click:Connect(fromPaste)
+libButton(addonRow, "PUBLISH ADDON", UDim2.new(0.5, -14, 0, 28), UDim2.new(0.5, 4, 0, 0), GREEN).MouseButton1Click:Connect(publishAddon)
 wsStatus = Instance.new("TextLabel")
-wsStatus.Size = UDim2.new(1, -20, 0, 18)
-wsStatus.Position = UDim2.fromOffset(10, 176)
+wsStatus.Size = UDim2.new(1, -20, 0, 16)
+wsStatus.Position = UDim2.new(0, 10, 1, -20)
 wsStatus.BackgroundTransparency = 1
 wsStatus.Text = "Workshop: ready"
 wsStatus.TextColor3 = STEAM_SUB
 wsStatus.Font = Enum.Font.Gotham
-wsStatus.TextSize = 13
+wsStatus.TextSize = 12
 wsStatus.TextXAlignment = Enum.TextXAlignment.Left
-wsStatus.TextWrapped = true
-wsStatus.Parent = pub
+wsStatus.TextTruncate = Enum.TextTruncate.AtEnd
+wsStatus.Parent = pubFrame
 setTab("browse")
-refreshList()
 end
 local function toggleWorkshop()
 if not wsGui then
@@ -6941,10 +7167,10 @@ end
 wsGui.Enabled = not wsGui.Enabled
 if wsGui.Enabled then refreshList() end
 end
-local WS = NS:AddGroup({Name = "Workshop", Info = "Browse, import, publish and delete your builds", Side = "Right"})
+local WS = NS:AddGroup({Name = "Workshop", Info = "Builds and addons: browse, import, publish and delete your own", Side = "Right"})
 WS:AddButton({
 Name = "Open Workshop",
-Info = "Opens the workshop: browse published builds with 3D previews, import them, publish or delete your own",
+Info = "Opens the workshop: builds with 3D previews or images, addons, and publishing",
 Callback = function()
 local ok, err = pcall(toggleWorkshop)
 if not ok then
