@@ -6331,20 +6331,25 @@ local UIS = game:GetService("UserInputService")
 local LP = Players.LocalPlayer
 local WORKSHOP_URL = "https://workspacbuild.system-7372772.workers.dev"
 local MAX_PREVIEW_PARTS = 350
-local CARD_W, CARD_H = 180, 200
+local CARD_W, CARD_H = 200, 244
 local GREEN = Color3.fromRGB(60, 170, 80)
-local BLUE = Color3.fromRGB(60, 120, 200)
+local BLUE = Color3.fromRGB(26, 159, 255)
+local RED = Color3.fromRGB(190, 60, 60)
+local STEAM_BG = Color3.fromRGB(23, 26, 33)
+local STEAM_TOP = Color3.fromRGB(27, 40, 56)
+local STEAM_PANEL = Color3.fromRGB(42, 71, 94)
+local STEAM_CARD = Color3.fromRGB(27, 40, 56)
+local STEAM_TEXT = Color3.fromRGB(255, 255, 255)
+local STEAM_SUB = Color3.fromRGB(143, 152, 160)
+local STEAM_AUTHOR = Color3.fromRGB(102, 192, 244)
+local SORTS = {"Newest", "Oldest", "Name A-Z"}
 local cardList = {}
-local wsGui, wsMain, wsList, wsSearch, wsStatus, wsName, wsJson
-local searchBox = ""
+local sortIndex = 1
+local tabMode = "browse"
+local searchText = ""
+local wsGui, wsMain, wsList, wsSearch, wsStatus, wsName, wsJson, tabBrowse, tabMine, sortBtn, countLbl
 local pendingJson = nil
 local CLIP_MARK = "[Clipboard JSON loaded]"
-
-local function themeColor(key, fallback)
-local ok, v = pcall(function() return Library.Theme[key] end)
-if ok and typeof(v) == "Color3" then return v end
-return fallback
-end
 
 local function wsRequest(method, path, body)
 local reqFn = request or http_request or (syn and syn.request)
@@ -6360,19 +6365,15 @@ if ok then return b, 200 end
 end
 return nil, "this executor has no request function"
 end
-
 local function setStatus(t)
 if wsStatus then wsStatus.Text = t end
 end
-
 local function mkCorner(p, r)
 local c = Instance.new("UICorner")
-c.CornerRadius = UDim.new(0, r or 8)
+c.CornerRadius = UDim.new(0, r or 4)
 c.Parent = p
 return c
 end
-
--- lib-style button: theme stroke, gradient, bevel and hover tween, with a fixed color
 local function libButton(parent, text, size, pos, color)
 local b = Instance.new("TextButton")
 b.Size = size
@@ -6380,12 +6381,12 @@ b.Position = pos
 b.BackgroundColor3 = color
 b.Text = text
 b.TextColor3 = Color3.new(1, 1, 1)
-b.Font = Enum.Font.Garamond
-b.TextSize = 16
+b.Font = Enum.Font.GothamBold
+b.TextSize = 12
 b.AutoButtonColor = false
 b.BorderSizePixel = 0
 b.Parent = parent
-mkCorner(b, 8)
+mkCorner(b, 6)
 pcall(function()
 Library._style.stroke(b, Library.Theme.Border, 1)
 Library._style.surfaceGradient(b)
@@ -6400,27 +6401,22 @@ TweenSvc:Create(b, TweenInfo.new(0.14), {BackgroundColor3 = color}):Play()
 end)
 return b
 end
-
 local function parseBlocks(json)
 local ok, data = pcall(function() return HttpService:JSONDecode(json) end)
 if not ok or type(data) ~= "table" then return nil end
 if type(data.blocks) == "table" then data = data.blocks end
 return data
 end
-
 local function colorOf(c)
 if type(c) == "table" and #c >= 3 then return Color3.fromRGB(c[1], c[2], c[3]) end
 return Color3.fromRGB(180, 180, 180)
 end
-
 local function buildPreview(parent, json)
 local vp = Instance.new("ViewportFrame")
-vp.Size = UDim2.new(1, -10, 0, 104)
-vp.Position = UDim2.fromOffset(5, 5)
-vp.BackgroundColor3 = Color3.fromRGB(26, 32, 42)
+vp.Size = UDim2.new(1, 0, 0, 130)
+vp.BackgroundColor3 = Color3.fromRGB(14, 18, 24)
 vp.BorderSizePixel = 0
 vp.Parent = parent
-mkCorner(vp, 6)
 local wm = Instance.new("WorldModel")
 wm.Parent = vp
 local cam = Instance.new("Camera")
@@ -6466,7 +6462,6 @@ end
 end)
 return vp
 end
-
 local function importBuild(name, json)
 pcall(function()
 if makefolder and not (isfolder and isfolder("TCOLSaves")) then makefolder("TCOLSaves") end
@@ -6480,68 +6475,95 @@ if safe == "" then safe = "workshop" end
 local ok = pcall(writefile, "TCOLSaves/" .. safe .. ".json", json)
 setStatus(ok and ("Imported to Auto Build as " .. safe) or "Import failed")
 end
-
-local function applySearch()
-local q = tostring(searchBox or ""):lower()
-for _, c in ipairs(cardList) do
-c.frame.Visible = q == "" or c.name:find(q, 1, true) ~= nil or c.author:find(q, 1, true) ~= nil
+local function applyVisible()
+local q = tostring(searchText or ""):lower()
+local ordered = {}
+for _, c in ipairs(cardList) do ordered[#ordered + 1] = c end
+table.sort(ordered, function(a, b)
+if sortIndex == 1 then return a.time > b.time end
+if sortIndex == 2 then return a.time < b.time end
+return a.name < b.name
+end)
+local shown = 0
+for i, c in ipairs(ordered) do
+c.frame.LayoutOrder = i
+local matchTab = tabMode == "browse" or c.mine
+local matchSearch = q == "" or c.name:find(q, 1, true) ~= nil or c.author:find(q, 1, true) ~= nil
+c.frame.Visible = matchTab and matchSearch
+if c.frame.Visible then shown += 1 end
 end
+if countLbl then countLbl.Text = shown .. " entries matching filters" end
+if sortBtn then sortBtn.Text = "Sort: " .. SORTS[sortIndex] end
 end
-
 local function clearCards()
 for _, c in ipairs(cardList) do
 pcall(function() c.frame:Destroy() end)
 end
 cardList = {}
 end
-
+local function removeCard(id)
+for i, c in ipairs(cardList) do
+if c.id == id then
+pcall(function() c.frame:Destroy() end)
+table.remove(cardList, i)
+break
+end
+end
+end
 local function makeCard(it)
+local mine = (it.authorId ~= nil and tostring(it.authorId) == tostring(LP.UserId)) or (it.authorId == nil and tostring(it.author) == LP.Name)
 local card = Instance.new("Frame")
 card.Size = UDim2.fromOffset(CARD_W, CARD_H)
-card.BackgroundColor3 = Color3.fromRGB(38, 42, 52)
+card.BackgroundColor3 = STEAM_CARD
 card.BorderSizePixel = 0
 card.Parent = wsList
 mkCorner(card, 8)
-local placeholder = Instance.new("TextLabel")
-placeholder.Size = UDim2.new(1, -10, 0, 104)
-placeholder.Position = UDim2.fromOffset(5, 5)
-placeholder.BackgroundColor3 = Color3.fromRGB(26, 32, 42)
-placeholder.Text = "loading 3D..."
-placeholder.TextColor3 = Color3.fromRGB(160, 170, 185)
-placeholder.Font = Enum.Font.Garamond
-placeholder.TextSize = 12
-placeholder.Parent = card
-mkCorner(placeholder, 6)
+local holder = Instance.new("Frame")
+holder.Size = UDim2.new(1, -10, 0, 130)
+holder.Position = UDim2.fromOffset(5, 5)
+holder.BackgroundColor3 = Color3.fromRGB(14, 18, 24)
+holder.BorderSizePixel = 0
+holder.ClipsDescendants = true
+holder.Parent = card
+mkCorner(holder, 6)
+local loading = Instance.new("TextLabel")
+loading.Size = UDim2.new(1, 0, 1, 0)
+loading.BackgroundTransparency = 1
+loading.Text = "loading 3D..."
+loading.TextColor3 = STEAM_SUB
+loading.Font = Enum.Font.Gotham
+loading.TextSize = 12
+loading.Parent = holder
 local nameLbl = Instance.new("TextLabel")
-nameLbl.Size = UDim2.new(1, -10, 0, 16)
-nameLbl.Position = UDim2.fromOffset(5, 114)
+nameLbl.Size = UDim2.new(1, -10, 0, 18)
+nameLbl.Position = UDim2.fromOffset(6, 140)
 nameLbl.BackgroundTransparency = 1
 nameLbl.Text = tostring(it.name)
-nameLbl.TextColor3 = Color3.new(1, 1, 1)
-nameLbl.Font = Enum.Font.Garamond
+nameLbl.TextColor3 = STEAM_TEXT
+nameLbl.Font = Enum.Font.GothamBold
 nameLbl.TextSize = 13
 nameLbl.TextXAlignment = Enum.TextXAlignment.Left
 nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
 nameLbl.Parent = card
 local authLbl = Instance.new("TextLabel")
 authLbl.Size = UDim2.new(1, -10, 0, 14)
-authLbl.Position = UDim2.fromOffset(5, 131)
+authLbl.Position = UDim2.fromOffset(6, 160)
 authLbl.BackgroundTransparency = 1
-authLbl.Text = "by " .. tostring(it.author)
-authLbl.TextColor3 = Color3.fromRGB(150, 210, 170)
-authLbl.Font = Enum.Font.Garamond
+authLbl.Text = "By " .. tostring(it.author)
+authLbl.TextColor3 = STEAM_AUTHOR
+authLbl.Font = Enum.Font.Gotham
 authLbl.TextSize = 11
 authLbl.TextXAlignment = Enum.TextXAlignment.Left
 authLbl.TextTruncate = Enum.TextTruncate.AtEnd
 authLbl.Parent = card
-local importBtn = libButton(card, "IMPORT", UDim2.new(0.5, -8, 0, 26), UDim2.fromOffset(5, 160), GREEN)
-local copyBtn = libButton(card, "COPY", UDim2.new(0.5, -8, 0, 26), UDim2.new(0.5, 3, 0, 160), BLUE)
 local function fetchJson(cb)
 task.spawn(function()
 local res, code = wsRequest("GET", "/builds/" .. tostring(it.id))
 if code == 200 and res then cb(res) else setStatus("Could not download " .. tostring(it.name)) end
 end)
 end
+local importBtn = libButton(card, "IMPORT", UDim2.new(0.5, -8, 0, 24), UDim2.fromOffset(5, 180), GREEN)
+local copyBtn = libButton(card, "COPY", UDim2.new(0.5, -8, 0, 24), UDim2.new(0.5, 3, 0, 180), BLUE)
 importBtn.MouseButton1Click:Connect(function()
 fetchJson(function(json) importBuild(it.name, json) end)
 end)
@@ -6556,15 +6578,43 @@ setStatus("This executor has no clipboard")
 end
 end)
 end)
+local entry = {frame = card, id = it.id, name = tostring(it.name):lower(), author = tostring(it.author):lower(), time = tonumber(it.date) or 0, mine = mine}
+if mine then
+local armed = false
+local delBtn = libButton(card, "DELETE", UDim2.new(1, -10, 0, 24), UDim2.fromOffset(5, 212), RED)
+delBtn.MouseButton1Click:Connect(function()
+if not armed then
+armed = true
+delBtn.Text = "CONFIRM DELETE"
+task.delay(4, function()
+if delBtn.Parent and armed then
+armed = false
+delBtn.Text = "DELETE"
+end
+end)
+return
+end
+armed = false
+task.spawn(function()
+local res, code = wsRequest("DELETE", "/builds/" .. tostring(it.id) .. "?authorId=" .. tostring(LP.UserId))
+if code == 200 then
+removeCard(it.id)
+setStatus("Deleted " .. tostring(it.name))
+else
+delBtn.Text = "DELETE"
+setStatus("Delete failed (" .. tostring(code or res) .. ")")
+end
+end)
+end)
+end
 task.spawn(function()
 local res, code = wsRequest("GET", "/builds/" .. tostring(it.id))
 if not card.Parent then return end
-placeholder:Destroy()
-if code == 200 and res then buildPreview(card, res) end
+loading:Destroy()
+if code == 200 and res then buildPreview(holder, res) end
 end)
-cardList[#cardList + 1] = { frame = card, name = tostring(it.name):lower(), author = tostring(it.author):lower() }
+cardList[#cardList + 1] = entry
 end
-
 local function refreshList()
 setStatus("Loading workshop...")
 task.spawn(function()
@@ -6580,17 +6630,16 @@ return
 end
 clearCards()
 for _, it in ipairs(items) do makeCard(it) end
-applySearch()
+applyVisible()
 setStatus(#items .. " builds on the workshop")
 end)
 end
-
 local function postBuild(name, json, onOk)
 local okJ = pcall(function() HttpService:JSONDecode(json) end)
 if not okJ then setStatus("That JSON is not valid") return end
 setStatus("Publishing " .. name .. "...")
 task.spawn(function()
-local body = HttpService:JSONEncode({ name = name, author = LP.Name, build = json })
+local body = HttpService:JSONEncode({name = name, author = LP.Name, authorId = tostring(LP.UserId), build = json})
 local res, code = wsRequest("POST", "/builds", body)
 if code == 201 then
 setStatus("Published " .. name)
@@ -6601,62 +6650,48 @@ setStatus("Publish failed (" .. tostring(code or res) .. ")")
 end
 end)
 end
-
-local function publishSelected()
-local ab = _G.LegacyAutoBuild
-local sel = ab and ab.selectedBuild
-if not sel or sel == "" then
-setStatus("Select a build in Auto Build first")
-return
-end
-if not readfile then
-setStatus("This executor has no readfile")
-return
-end
-local path = "TCOLSaves/" .. tostring(sel) .. ".json"
-local okR, json = pcall(readfile, path)
-if not okR or type(json) ~= "string" or json == "" then
-setStatus("Could not read " .. path)
-return
-end
-postBuild(tostring(sel), json)
-end
-
 local function publish()
 local json = tostring(wsJson.Text or "")
-if pendingJson and json == CLIP_MARK then
-json = pendingJson
-end
+if pendingJson and json == CLIP_MARK then json = pendingJson end
 local name = tostring(wsName.Text or "")
 if json == "" then setStatus("Paste the build JSON first") return end
 if name == "" then name = "Untitled" end
-local okJ = pcall(function() HttpService:JSONDecode(json) end)
-if not okJ then setStatus("That JSON is not valid") return end
-setStatus("Publishing " .. name .. "...")
-task.spawn(function()
-local body = HttpService:JSONEncode({ name = name, author = LP.Name, build = json })
-local res, code = wsRequest("POST", "/builds", body)
-if code == 201 then
-setStatus("Published " .. name)
+postBuild(name, json, function()
 wsJson.Text = ""
 pendingJson = nil
-refreshList()
-else
-setStatus("Publish failed (" .. tostring(code or res) .. ")")
-end
 end)
 end
-
+local function publishSelected()
+local ab = _G.LegacyAutoBuild
+local sel = ab and ab.selectedBuild
+if not sel or sel == "" then setStatus("Select a build in Auto Build first") return end
+if not readfile then setStatus("This executor has no readfile") return end
+local path = "TCOLSaves/" .. tostring(sel) .. ".json"
+local okR, json = pcall(readfile, path)
+if not okR or type(json) ~= "string" or json == "" then setStatus("Could not read " .. path) return end
+postBuild(tostring(sel), json)
+end
+local function readClipboard()
+local env = (getgenv and getgenv()) or _G
+for _, name in ipairs({"getclipboard", "get_clipboard", "getclip", "readclipboard", "clipboard_get"}) do
+local f = env[name] or _G[name]
+if type(f) == "function" then
+local ok, txt = pcall(f)
+if ok and type(txt) == "string" and txt ~= "" then return txt, name end
+end
+end
+return nil, nil
+end
 local function styledBox(parent, pos, size, placeholder, mono)
 local box = Instance.new("TextBox")
 box.Size = size
 box.Position = pos
-box.BackgroundColor3 = themeColor("GroupBackground", Color3.fromRGB(24, 24, 27))
-box.TextColor3 = themeColor("Text", Color3.new(1, 1, 1))
+box.BackgroundColor3 = Color3.fromRGB(14, 18, 24)
+box.TextColor3 = STEAM_TEXT
 box.PlaceholderText = placeholder
-box.PlaceholderColor3 = themeColor("Placeholder", Color3.fromRGB(120, 112, 104))
-box.Font = Enum.Font.Garamond
-box.TextSize = 16
+box.PlaceholderColor3 = STEAM_SUB
+box.Font = Enum.Font.Gotham
+box.TextSize = 13
 box.ClearTextOnFocus = false
 box.TextWrapped = mono or false
 box.MultiLine = mono or false
@@ -6665,12 +6700,7 @@ box.TextYAlignment = mono and Enum.TextYAlignment.Top or Enum.TextYAlignment.Cen
 box.Text = ""
 box.BorderSizePixel = 0
 box.Parent = parent
-mkCorner(box, 12)
-local st = Instance.new("UIStroke")
-st.Color = themeColor("Border", Color3.fromRGB(70, 66, 64))
-st.Thickness = 1
-st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-st.Parent = box
+mkCorner(box, 6)
 local pd = Instance.new("UIPadding")
 pd.PaddingLeft = UDim.new(0, 8)
 pd.PaddingRight = UDim.new(0, 8)
@@ -6678,68 +6708,57 @@ pd.PaddingTop = UDim.new(0, mono and 6 or 0)
 pd.Parent = box
 return box
 end
-
--- clipboard readers: try every known name, keep the first one that works
-local CLIP_READERS = {"getclipboard", "get_clipboard", "getclip", "readclipboard", "clipboard_get"}
-local function readClipboard()
-local env = (getgenv and getgenv()) or _G
-for _, name in ipairs(CLIP_READERS) do
-local f = env[name] or _G[name]
-if type(f) == "function" then
-local ok, txt = pcall(f)
-if ok and type(txt) == "string" and txt ~= "" then
-return txt, name
+local function setTab(mode)
+tabMode = mode
+tabBrowse.BackgroundColor3 = mode == "browse" and BLUE or STEAM_PANEL
+tabMine.BackgroundColor3 = mode == "mine" and BLUE or STEAM_PANEL
+applyVisible()
 end
-end
-end
-return nil, nil
-end
-
-
-
 local function buildWindow()
 local vp = workspace.CurrentCamera.ViewportSize
-local w = math.floor(math.clamp(vp.X - 24, 320, 660))
-local h = math.floor(math.clamp(vp.Y - 110, 400, 560))
+local BASE_W, BASE_H = 780, 700
+local w, h = BASE_W, BASE_H
+local fit = math.min(1, (vp.X - 16) / BASE_W, (vp.Y - 40) / BASE_H)
+fit = math.max(0.3, fit)
 wsGui = Instance.new("ScreenGui")
 wsGui.Name = "LegacyWorkshop"
 wsGui.ResetOnSpawn = false
 wsGui.DisplayOrder = 950
 pcall(function() wsGui.Parent = game:GetService("CoreGui") end)
 if not wsGui.Parent then wsGui.Parent = LP:WaitForChild("PlayerGui") end
-
 local main = Instance.new("Frame")
 main.Size = UDim2.fromOffset(w, h)
 main.AnchorPoint = Vector2.new(0, 0)
-main.Position = UDim2.fromOffset(math.max(8, math.floor(vp.X / 2 - w / 2)), math.max(8, math.floor(vp.Y / 2 - h / 2)))
-main.BackgroundColor3 = themeColor("Background", Color3.fromRGB(28, 28, 31))
-pcall(function() main.BackgroundTransparency = Library.Settings.Transparency end)
+main.Position = UDim2.fromOffset(math.floor((vp.X - w * fit) / 2), math.floor((vp.Y - h * fit) / 2))
+main.BackgroundColor3 = STEAM_BG
 main.BorderSizePixel = 0
 main.Parent = wsGui
+local fitScale = Instance.new("UIScale")
+fitScale.Scale = fit
+fitScale.Parent = main
 mkCorner(main, 10)
-pcall(function() Library._style.stroke(main, Library.Theme.Border, 1) end)
 wsMain = main
-
+-- header: big title on the left, store-page style button on the right (drag handle)
 local top = Instance.new("Frame")
-top.Size = UDim2.new(1, 0, 0, 36)
-top.BackgroundColor3 = themeColor("Secondary", Color3.fromRGB(34, 34, 37))
+top.Size = UDim2.new(1, 0, 0, 48)
+top.BackgroundColor3 = STEAM_TOP
 top.BorderSizePixel = 0
 top.Active = true
 top.Parent = main
 mkCorner(top, 10)
 local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -50, 1, 0)
+title.Size = UDim2.new(1, -170, 1, 0)
 title.Position = UDim2.fromOffset(12, 0)
 title.BackgroundTransparency = 1
-title.Text = "Workshop"
-title.TextColor3 = themeColor("Text", Color3.new(1, 1, 1))
-title.Font = Enum.Font.Garamond
-title.TextSize = 16
+title.Text = "Legacy Service"
+title.TextColor3 = STEAM_TEXT
+title.Font = Enum.Font.GothamBold
+title.TextSize = 20
 title.TextXAlignment = Enum.TextXAlignment.Left
 title.Parent = top
-local closeBtn = libButton(top, "X", UDim2.fromOffset(28, 24), UDim2.new(1, -34, 0, 6), Color3.fromRGB(190, 60, 60))
+libButton(top, "Store Page", UDim2.fromOffset(104, 28), UDim2.new(1, -150, 0, 10), BLUE)
+local closeBtn = libButton(top, "X", UDim2.fromOffset(28, 24), UDim2.new(1, -36, 0, 12), RED)
 closeBtn.MouseButton1Click:Connect(function() wsGui.Enabled = false end)
-
 local dragging, dragStart, startAbs = false, nil, nil
 top.InputBegan:Connect(function(input)
 if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -6760,26 +6779,107 @@ local ny = math.clamp(startAbs.Y + d.Y, 0, v.Y - 36)
 main.Position = UDim2.fromOffset(nx, ny)
 end
 end)
-
-wsSearch = styledBox(main, UDim2.fromOffset(10, 44), UDim2.new(1, -130, 0, 30), "Search by name or author...", false)
+-- section tabs (like Steam's All / Workshop / News row)
+local tabRow = Instance.new("Frame")
+tabRow.Size = UDim2.new(1, -20, 0, 26)
+tabRow.Position = UDim2.fromOffset(10, 54)
+tabRow.BackgroundTransparency = 1
+tabRow.Parent = main
+tabBrowse = libButton(tabRow, "All", UDim2.fromOffset(60, 26), UDim2.fromOffset(0, 0), STEAM_PANEL)
+tabMine = libButton(tabRow, "Your Items", UDim2.fromOffset(96, 26), UDim2.fromOffset(66, 0), STEAM_PANEL)
+local tabWs = libButton(tabRow, "Workshop", UDim2.fromOffset(92, 26), UDim2.fromOffset(168, 0), BLUE)
+tabBrowse.MouseButton1Click:Connect(function() setTab("browse") end)
+tabMine.MouseButton1Click:Connect(function() setTab("mine") end)
+-- hero banner like Steam's "Customize your city!" block
+local banner = Instance.new("Frame")
+banner.Size = UDim2.new(1, -20, 0, 74)
+banner.Position = UDim2.fromOffset(10, 86)
+banner.BackgroundColor3 = Color3.fromRGB(31, 58, 90)
+banner.BorderSizePixel = 0
+banner.Parent = main
+mkCorner(banner, 8)
+local bannerGrad = Instance.new("UIGradient")
+bannerGrad.Color = ColorSequence.new(Color3.fromRGB(38, 74, 112), Color3.fromRGB(10, 18, 30))
+bannerGrad.Rotation = 0
+bannerGrad.Parent = banner
+local bannerTitle = Instance.new("TextLabel")
+bannerTitle.Size = UDim2.new(1, -24, 0, 22)
+bannerTitle.Position = UDim2.fromOffset(12, 8)
+bannerTitle.BackgroundTransparency = 1
+bannerTitle.Text = "Share your builds!"
+bannerTitle.TextColor3 = STEAM_TEXT
+bannerTitle.Font = Enum.Font.GothamBold
+bannerTitle.TextSize = 16
+bannerTitle.TextXAlignment = Enum.TextXAlignment.Left
+bannerTitle.Parent = banner
+local bannerBody = Instance.new("TextLabel")
+bannerBody.Size = UDim2.new(1, -24, 0, 34)
+bannerBody.Position = UDim2.fromOffset(12, 32)
+bannerBody.BackgroundTransparency = 1
+bannerBody.Text = "Publish your Auto Build creations, import other people's builds, and manage the ones you uploaded."
+bannerBody.TextColor3 = STEAM_SUB
+bannerBody.Font = Enum.Font.Gotham
+bannerBody.TextSize = 12
+bannerBody.TextWrapped = true
+bannerBody.TextXAlignment = Enum.TextXAlignment.Left
+bannerBody.TextYAlignment = Enum.TextYAlignment.Top
+bannerBody.Parent = banner
+-- secondary navigation bar with search on the right
+local nav = Instance.new("Frame")
+nav.Size = UDim2.new(1, -20, 0, 34)
+nav.Position = UDim2.fromOffset(10, 168)
+nav.BackgroundColor3 = STEAM_TOP
+nav.BorderSizePixel = 0
+nav.Parent = main
+mkCorner(nav, 8)
+local navHome = libButton(nav, "Home", UDim2.fromOffset(64, 26), UDim2.fromOffset(6, 4), STEAM_PANEL)
+navHome.MouseButton1Click:Connect(function() setTab("browse") end)
+local navRefresh = libButton(nav, "Refresh", UDim2.fromOffset(74, 26), UDim2.fromOffset(76, 4), STEAM_PANEL)
+navRefresh.MouseButton1Click:Connect(refreshList)
+wsSearch = styledBox(nav, UDim2.new(1, -206, 0, 26), UDim2.new(0, 190, 0, 26), "Search Legacy Service builds", false)
+wsSearch.Position = UDim2.new(1, -198, 0, 4)
 wsSearch:GetPropertyChangedSignal("Text"):Connect(function()
-searchBox = wsSearch.Text
-applySearch()
+searchText = wsSearch.Text
+applyVisible()
 end)
-local refreshBtn = libButton(main, "REFRESH", UDim2.fromOffset(110, 30), UDim2.new(1, -120, 0, 44), BLUE)
-refreshBtn.MouseButton1Click:Connect(refreshList)
-
-local listH = math.max(100, h - 298)
+-- section heading and results line
+local heading = Instance.new("TextLabel")
+heading.Size = UDim2.new(1, -20, 0, 22)
+heading.Position = UDim2.fromOffset(10, 210)
+heading.BackgroundTransparency = 1
+heading.RichText = true
+heading.Text = "<b>Browsing: Builds</b>  <font color=\"#8f98a0\">(Import to Auto Build, or copy the JSON)</font>"
+heading.TextColor3 = STEAM_TEXT
+heading.Font = Enum.Font.Gotham
+heading.TextSize = 16
+heading.TextXAlignment = Enum.TextXAlignment.Left
+heading.Parent = main
+countLbl = Instance.new("TextLabel")
+countLbl.Size = UDim2.new(0.6, 0, 0, 18)
+countLbl.Position = UDim2.fromOffset(10, 234)
+countLbl.BackgroundTransparency = 1
+countLbl.Text = "0 entries matching filters"
+countLbl.TextColor3 = STEAM_SUB
+countLbl.Font = Enum.Font.Gotham
+countLbl.TextSize = 12
+countLbl.TextXAlignment = Enum.TextXAlignment.Left
+countLbl.Parent = main
+sortBtn = libButton(main, "Sort: Newest", UDim2.fromOffset(168, 26), UDim2.new(1, -178, 0, 232), STEAM_PANEL)
+sortBtn.MouseButton1Click:Connect(function()
+sortIndex = sortIndex % #SORTS + 1
+applyVisible()
+end)
+local listH = h - 256 - 214
 wsList = Instance.new("ScrollingFrame")
 wsList.Size = UDim2.new(1, -20, 0, listH)
-wsList.Position = UDim2.fromOffset(10, 82)
-wsList.BackgroundColor3 = themeColor("GroupBackground", Color3.fromRGB(24, 24, 27))
+wsList.Position = UDim2.fromOffset(10, 256)
+wsList.BackgroundColor3 = Color3.fromRGB(18, 22, 28)
 wsList.BorderSizePixel = 0
 wsList.ScrollBarThickness = 6
+mkCorner(wsList, 8)
 wsList.AutomaticCanvasSize = Enum.AutomaticSize.Y
 wsList.CanvasSize = UDim2.new()
 wsList.Parent = main
-mkCorner(wsList, 8)
 local grid = Instance.new("UIGridLayout")
 grid.CellSize = UDim2.fromOffset(CARD_W, CARD_H)
 grid.CellPadding = UDim2.fromOffset(8, 8)
@@ -6790,42 +6890,32 @@ local pad = Instance.new("UIPadding")
 pad.PaddingTop = UDim.new(0, 6)
 pad.PaddingBottom = UDim.new(0, 6)
 pad.Parent = wsList
-
+-- publish panel at the bottom (kept from before)
 local pub = Instance.new("Frame")
 pub.Size = UDim2.new(1, -20, 0, 198)
 pub.Position = UDim2.new(0, 10, 1, -208)
-pub.BackgroundColor3 = themeColor("Secondary", Color3.fromRGB(34, 34, 37))
+pub.BackgroundColor3 = STEAM_TOP
 pub.BorderSizePixel = 0
 pub.Parent = main
 mkCorner(pub, 8)
 wsName = styledBox(pub, UDim2.fromOffset(10, 8), UDim2.new(1, -20, 0, 28), "Name of your build", false)
 wsJson = styledBox(pub, UDim2.fromOffset(10, 42), UDim2.new(1, -20, 0, 52), "Paste the JSON of the selected build here", true)
-libButton(pub, "FROM PASTE", UDim2.new(0.5, -14, 0, 30), UDim2.fromOffset(10, 104), BLUE).MouseButton1Click:Connect(function()
-local txt, how = readClipboard()
-if not txt then
-setStatus("No clipboard reader works on this executor")
-return
-end
-local okJ = pcall(function() HttpService:JSONDecode(txt) end)
-if not okJ then
-setStatus("The clipboard does not contain valid JSON")
-return
-end
-pendingJson = txt
-wsJson.Text = CLIP_MARK
-setStatus("Loaded " .. #txt .. " characters from the clipboard (" .. how .. ")")
-end)
 local lastJsonLen = 0
 wsJson:GetPropertyChangedSignal("Text"):Connect(function()
 local t = wsJson.Text
-if t ~= CLIP_MARK then
-pendingJson = nil
-end
+if t ~= CLIP_MARK then pendingJson = nil end
 local n = #t
-if n - lastJsonLen > 50 and t ~= CLIP_MARK then
-setStatus("Pasted " .. n .. " characters into the JSON box")
-end
+if n - lastJsonLen > 50 and t ~= CLIP_MARK then setStatus("Pasted " .. n .. " characters into the JSON box") end
 lastJsonLen = n
+end)
+libButton(pub, "FROM PASTE", UDim2.new(0.5, -14, 0, 30), UDim2.fromOffset(10, 104), BLUE).MouseButton1Click:Connect(function()
+local txt, how = readClipboard()
+if not txt then setStatus("No clipboard reader works on this executor") return end
+local okJ = pcall(function() HttpService:JSONDecode(txt) end)
+if not okJ then setStatus("The clipboard does not contain valid JSON") return end
+pendingJson = txt
+wsJson.Text = CLIP_MARK
+setStatus("Loaded " .. #txt .. " characters from the clipboard (" .. how .. ")")
 end)
 libButton(pub, "PUBLISH", UDim2.new(0.5, -14, 0, 30), UDim2.new(0.5, 4, 0, 104), GREEN).MouseButton1Click:Connect(publish)
 libButton(pub, "PUBLISH SELECTED", UDim2.new(1, -20, 0, 30), UDim2.fromOffset(10, 140), GREEN).MouseButton1Click:Connect(publishSelected)
@@ -6834,15 +6924,15 @@ wsStatus.Size = UDim2.new(1, -20, 0, 18)
 wsStatus.Position = UDim2.fromOffset(10, 176)
 wsStatus.BackgroundTransparency = 1
 wsStatus.Text = "Workshop: ready"
-wsStatus.TextColor3 = Color3.fromRGB(190, 200, 215)
-wsStatus.Font = Enum.Font.Garamond
-wsStatus.TextSize = 15
+wsStatus.TextColor3 = STEAM_SUB
+wsStatus.Font = Enum.Font.Gotham
+wsStatus.TextSize = 13
 wsStatus.TextXAlignment = Enum.TextXAlignment.Left
 wsStatus.TextWrapped = true
 wsStatus.Parent = pub
+setTab("browse")
 refreshList()
 end
-
 local function toggleWorkshop()
 if not wsGui then
 buildWindow()
@@ -6851,11 +6941,10 @@ end
 wsGui.Enabled = not wsGui.Enabled
 if wsGui.Enabled then refreshList() end
 end
-
-local WS = NS:AddGroup({Name = "Workshop", Info = "Browse, import and publish builds", Side = "Right"})
+local WS = NS:AddGroup({Name = "Workshop", Info = "Browse, import, publish and delete your builds", Side = "Right"})
 WS:AddButton({
 Name = "Open Workshop",
-Info = "Opens the workshop: browse published builds with 3D previews, import them, or publish your own",
+Info = "Opens the workshop: browse published builds with 3D previews, import them, publish or delete your own",
 Callback = function()
 local ok, err = pcall(toggleWorkshop)
 if not ok then
