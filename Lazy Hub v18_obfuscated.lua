@@ -16722,6 +16722,7 @@ vsBot = false,
 moved = {},
 enPassant = nil,
 }
+_G.LegacyChess = Chess
 local LIGHT = Color3.fromRGB(235, 210, 160)
 local DARK = Color3.fromRGB(120, 80, 50)
 local HILITE = Color3.fromRGB(80, 200, 120)
@@ -17694,13 +17695,14 @@ end,
 })
 end)
 __x(function()
-Chess.chat = true
+local ChessState = _G.LegacyChess
+ChessState.chat = true
 ChessGroup:AddToggle({
 Name = "Send chess messages to chat",
 Info = "When on, check, checkmate, castling, promotion and game start/stop are also written to the public chat. Moves stay local",
 Default = true,
 Callback = function(v)
-Chess.chat = v
+ChessState.chat = v
 end,
 })
 end)
