@@ -432,6 +432,79 @@ end)
 __x(function()
 subtitle.Parent = frame
 end)
+__x(function()
+local panelGrad = Instance.new("UIGradient")
+panelGrad.Rotation = 90
+panelGrad.Color = ColorSequence.new(Color3.fromRGB(46, 28, 88), Color3.fromRGB(10, 8, 20))
+panelGrad.Parent = frame
+title.TextColor3 = Color3.fromRGB(221, 214, 254)
+stroke.Color = Color3.fromRGB(167, 139, 250)
+local barBack = Instance.new("Frame")
+barBack.Size = UDim2.new(0.7, 0, 0, 3)
+barBack.AnchorPoint = Vector2.new(0.5, 1)
+barBack.Position = UDim2.new(0.5, 0, 1, -14)
+barBack.BackgroundColor3 = Color3.fromRGB(50, 38, 84)
+barBack.BorderSizePixel = 0
+barBack.Parent = frame
+local barCorner = Instance.new("UICorner")
+barCorner.CornerRadius = UDim.new(1, 0)
+barCorner.Parent = barBack
+local barFill = Instance.new("Frame")
+barFill.Size = UDim2.new(0, 0, 1, 0)
+barFill.BackgroundColor3 = Color3.fromRGB(167, 139, 250)
+barFill.BorderSizePixel = 0
+barFill.Parent = barBack
+local fillCorner = Instance.new("UICorner")
+fillCorner.CornerRadius = UDim.new(1, 0)
+fillCorner.Parent = barFill
+_G.LegacyIntroBar = barFill
+end)
+__x(function()
+local function lib(key, fb)
+local ok, v = pcall(function() return Library.Theme[key] end)
+if ok and typeof(v) == "Color3" then return v end
+return fb
+end
+frame.ClipsDescendants = true
+frame.BackgroundColor3 = lib("Background", Color3.fromRGB(28, 28, 31))
+frame.BackgroundTransparency = 0.35
+local panelGrad = frame:FindFirstChildOfClass("UIGradient")
+if panelGrad then
+panelGrad.Color = ColorSequence.new(lib("Secondary", Color3.fromRGB(34, 34, 37)), lib("Background", Color3.fromRGB(28, 28, 31)))
+end
+stroke.Enabled = false
+title.TextColor3 = lib("Text", Color3.fromRGB(242, 236, 226))
+title.Font = Enum.Font.Garamond
+subtitle.TextColor3 = lib("SubText", Color3.fromRGB(172, 164, 155))
+subtitle.Font = Enum.Font.Garamond
+if _G.LegacyIntroBar then
+_G.LegacyIntroBar.BackgroundColor3 = lib("Accent", Color3.fromRGB(176, 112, 84))
+end
+local function shine()
+if not frame.Parent then return end
+local band = Instance.new("Frame")
+band.Size = UDim2.new(0, 70, 2, 0)
+band.AnchorPoint = Vector2.new(0.5, 0.5)
+band.Position = UDim2.new(-0.3, 0, 0.5, 0)
+band.Rotation = 22
+band.BackgroundColor3 = Color3.new(1, 1, 1)
+band.BackgroundTransparency = 0.84
+band.BorderSizePixel = 0
+band.ZIndex = 2
+band.Parent = frame
+TweenService:Create(band, TweenInfo.new(1.1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Position = UDim2.new(1.3, 0, 0.5, 0)}):Play()
+task.delay(1.2, function() band:Destroy() end)
+end
+_G.LegacyIntroFx = function()
+task.spawn(function()
+task.wait(0.7)
+while frame.Parent do
+shine()
+task.wait(2.6 + math.random() * 1.8)
+end
+end)
+end
+end)
 local tweenSuccess
 __x(function()
 tweenSuccess = pcall(function()
@@ -475,6 +548,11 @@ subtitle.TextTransparency = 0
 end
 end)
 __x(function()
+if _G.LegacyIntroFx then pcall(_G.LegacyIntroFx) end
+local bar = _G.LegacyIntroBar
+if bar then
+TweenService:Create(bar, TweenInfo.new(6, Enum.EasingStyle.Sine), {Size = UDim2.new(1, 0, 1, 0)}):Play()
+end
 task.wait(6)
 end)
 local fadeSuccess
@@ -6371,6 +6449,71 @@ api.Notify = function(title, text)
 notify(title or name, text or "")
 end
 api.AutoBuild = function() return _G.LegacyAutoBuild end
+api.Tab = function(tabName)
+local win = Library._window
+if not win then
+notify(name, "this version of the UI has no window to add a tab to")
+return nil
+end
+return win:AddTab(tabName)
+end
+api.Icon = function(config)
+config = config or {}
+local iconName = tostring(config.Name or name)
+local gui = _G.LegacyAddonIconsGui
+if not gui then
+gui = Instance.new("ScreenGui")
+gui.Name = "LegacyAddonIcons"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 900
+pcall(function() gui.Parent = game:GetService("CoreGui") end)
+if not gui.Parent then gui.Parent = LP:WaitForChild("PlayerGui") end
+local row = Instance.new("Frame")
+row.Name = "Row"
+row.Size = UDim2.new(0, 56, 1, -120)
+row.Position = UDim2.fromOffset(10, 90)
+row.BackgroundTransparency = 1
+row.Parent = gui
+local layout = Instance.new("UIListLayout")
+layout.Padding = UDim.new(0, 8)
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+layout.Parent = row
+_G.LegacyAddonIconsGui = gui
+end
+local row = gui:FindFirstChild("Row")
+local btn = Instance.new("ImageButton")
+btn.Size = UDim2.fromOffset(48, 48)
+btn.BackgroundColor3 = Color3.fromRGB(27, 40, 56)
+btn.BorderSizePixel = 0
+btn.AutoButtonColor = true
+btn.Name = iconName
+btn.LayoutOrder = #row:GetChildren()
+btn.Parent = row
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 10)
+corner.Parent = btn
+local hasImage = config.ImageId ~= nil and tostring(config.ImageId) ~= ""
+if hasImage then
+btn.Image = "rbxassetid://" .. tostring(config.ImageId):gsub("[^%d]", "")
+btn.ScaleType = Enum.ScaleType.Fit
+else
+local letter = Instance.new("TextLabel")
+letter.Size = UDim2.new(1, 0, 1, 0)
+letter.BackgroundTransparency = 1
+letter.Text = string.upper(iconName:sub(1, 1))
+letter.TextColor3 = Color3.fromRGB(102, 192, 244)
+letter.Font = Enum.Font.GothamBold
+letter.TextSize = 22
+letter.Parent = btn
+end
+btn.MouseButton1Click:Connect(function()
+if config.Callback then
+local ok, err = pcall(config.Callback)
+if not ok then notify(name, "icon error: " .. tostring(err)) end
+end
+end)
+return btn
+end
 return api
 end
 local function parseAddon(code)
@@ -6469,6 +6612,318 @@ M.list = listFiles
 M.readCode = function(name)
 return readText(DIR .. "/" .. safeName(name) .. ".lua")
 end
+-- tutorial text lives here and is translated through LT/Lt like the rest of the hub
+local TUT_SECTIONS = {
+{t = "What is an addon", p = "An addon is a Lua file that returns a table. Legacy Service loads it, calls its onLoad function and gives it an api table. Through that api the addon adds its own groups, buttons, toggles and tabs. You never need Legacy Service's source code, and an addon cannot see how the hub is built inside.", es = "Un addon es un archivo Lua que devuelve una tabla. Legacy Service lo carga, llama a su función onLoad y le da una tabla api. Con esa api el addon agrega sus propios groups, botones, toggles y secciones. Nunca necesitas el código fuente de Legacy Service, y un addon no ve cómo está construido el hub por dentro.", pt = "Um addon é um arquivo Lua que retorna uma tabela. O Legacy Service o carrega, chama sua função onLoad e entrega uma tabela api. Com essa api o addon adiciona seus próprios groups, botões, toggles e seções. Você nunca precisa do código-fonte do Legacy Service, e um addon não vê como o hub é construído por dentro.", code = nil},
+{t = "Minimal addon", p = "This is the smallest addon that works. Copy it, change the names and publish or save it. onLoad runs once when the addon turns on. Everything you create there stays until you restart.", es = "Este es el addon más chico que funciona. Cópialo, cambia los nombres y publícalo o guárdalo. onLoad se ejecuta una vez cuando el addon se enciende. Todo lo que crees ahí se queda hasta reiniciar.", pt = "Este é o menor addon que funciona. Copie, troque os nomes e publique ou salve. onLoad roda uma vez quando o addon liga. Tudo que você criar ali fica até reiniciar.", code = [[
+return {
+	name = "My addon",
+	onLoad = function(api)
+		local g = api.Group("My addon", "Info", "Right")
+		g:AddLabel("Hello!")
+	end,
+}]]},
+{t = "api.Group", p = "api.Group(name, info, side) creates a group inside the NS tab. name is the title shown on the group, info is the small text under it, and side is \"Left\" or \"Right\" to choose the column. Everything you put in the group uses the normal group API (buttons, toggles, sliders, textboxes, labels, sections). If you want your own tab instead of NS, use api.Tab (see Custom tab).", es = "api.Group(nombre, info, lado) crea un group dentro de la pestaña NS. nombre es el título del group, info es el texto chiquito debajo, y lado es \"Left\" o \"Right\" para elegir la columna. Todo lo que pongas en el group usa la API normal de groups (botones, toggles, sliders, casillas, labels, secciones). Si quieres tu propia pestaña en vez de NS, usa api.Tab (ver Pestaña propia).", pt = "api.Group(nome, info, lado) cria um group dentro da aba NS. nome é o título do group, info é o texto pequeno embaixo, e lado é \"Left\" ou \"Right\" para escolher a coluna. Tudo que você colocar no group usa a API normal de groups (botões, toggles, sliders, caixas, labels, seções). Se quiser a sua própria aba em vez do NS, use api.Tab (veja Aba própria).", code = nil},
+{t = "Button", p = "AddButton creates a button. Callback runs every time it is tapped. Info is the small text under the name. Buttons are the right choice for actions: publish, refresh, open a window, reset something.", es = "AddButton crea un botón. Callback se ejecuta cada vez que lo tocas. Info es el texto chiquito debajo del nombre. Los botones sirven para acciones: publicar, recargar, abrir una ventana, reiniciar algo.", pt = "AddButton cria um botão. Callback roda toda vez que você toca. Info é o texto pequeno embaixo do nome. Botões servem para ações: publicar, recarregar, abrir uma janela, reiniciar algo.", code = [[
+g:AddButton({
+	Name = "Click me",
+	Info = "Text under the name",
+	Callback = function()
+		api.Notify("Hi", "clicked")
+	end,
+})]]},
+{t = "Toggle", p = "AddToggle creates an on/off switch. Default is the starting state. Callback receives true when it is turned on and false when it is turned off. Use toggles for features that stay on until you turn them off.", es = "AddToggle crea un interruptor encendido/apagado. Default es el estado inicial. Callback recibe true cuando se enciende y false cuando se apaga. Usa toggles para funciones que se quedan activas hasta que las apagas.", pt = "AddToggle cria um interruptor ligado/desligado. Default é o estado inicial. Callback recebe true quando liga e false quando desliga. Use toggles para funções que ficam ativas até você desligar.", code = [[
+g:AddToggle({
+	Name = "Feature",
+	Default = false,
+	Callback = function(value)
+		print("Feature is", value)
+	end,
+})]]},
+{t = "Slider", p = "AddSlider creates a bar you drag to pick a number. Min and Max set the range, Default is the starting value. Callback receives the number each time it changes, already inside Min and Max.", es = "AddSlider crea una barra que arrastras para elegir un número. Min y Max definen el rango, Default es el valor inicial. Callback recibe el número cada vez que cambia, ya dentro de Min y Max.", pt = "AddSlider cria uma barra que você arrasta para escolher um número. Min e Max definem o intervalo, Default é o valor inicial. Callback recebe o número toda vez que muda, já dentro de Min e Max.", code = [[
+g:AddSlider({
+	Name = "Speed",
+	Min = 0,
+	Max = 100,
+	Default = 50,
+	Callback = function(value)
+		print("speed", value)
+	end,
+})]]},
+{t = "Textbox", p = "AddTextbox creates a text box. Placeholder is the gray hint shown when it is empty. Callback runs when you leave the box (not on every letter). box:Get() returns the current text at any time, and box:Set(text) writes new text into it.", es = "AddTextbox crea una casilla de texto. Placeholder es la pista gris que se ve cuando está vacía. Callback se ejecuta al salir de la casilla (no en cada letra). box:Get() devuelve el texto actual en cualquier momento, y box:Set(texto) escribe un texto nuevo.", pt = "AddTextbox cria uma caixa de texto. Placeholder é a dica cinza que aparece quando está vazia. Callback roda ao sair da caixa (não a cada letra). box:Get() devolve o texto atual a qualquer momento, e box:Set(texto) escreve um texto novo.", code = [[
+local box = g:AddTextbox({
+	Placeholder = "Type here",
+	Callback = function(text)
+		print("you wrote", text)
+	end,
+})
+print(box:Get())
+box:Set("new text")]]},
+{t = "Label and Section", p = "AddLabel creates a line of text you can change later with label:Set(text), useful for status messages. AddSection adds a bold title line inside the group to split it into parts.", es = "AddLabel crea una línea de texto que puedes cambiar después con label:Set(texto), útil para estados. AddSection agrega una línea de título en negrita dentro del group para dividirlo en partes.", pt = "AddLabel cria uma linha de texto que você pode mudar depois com label:Set(texto), útil para status. AddSection adiciona uma linha de título em negrito dentro do group para dividi-lo em partes.", code = [[
+local status = g:AddLabel("Ready")
+status:Set("Working...")
+g:AddSection("Settings")]]},
+{t = "Custom tab", p = "api.Tab(name) adds a new tab to the main window, next to NS, so your addon does not have to put everything inside NS. Then you create groups on that tab with tab:AddGroup, exactly like NS. This is the way to make your own section. If the UI does not expose a window, api.Tab returns nil and shows a notification.", es = "api.Tab(nombre) agrega una pestaña nueva a la ventana principal, al lado de NS, para que tu addon no tenga que poner todo dentro de NS. Luego creas groups en esa pestaña con tab:AddGroup, igual que en NS. Así haces tu propia sección. Si la UI no expone una ventana, api.Tab devuelve nil y muestra un aviso.", pt = "api.Tab(nome) adiciona uma aba nova à janela principal, ao lado do NS, para que seu addon não precise colocar tudo dentro do NS. Depois você cria groups nessa aba com tab:AddGroup, igual ao NS. Assim você faz a sua própria seção. Se a UI não expuser uma janela, api.Tab devolve nil e mostra um aviso.", code = [[
+local tab = api.Tab("My addon")
+if tab then
+	local g = tab:AddGroup({ Name = "Controls", Info = "Inside my own tab", Side = "Left" })
+	g:AddButton({ Name = "Hello", Callback = function() end })
+end]]},
+{t = "Icon in the topbar", p = "api.Icon makes a square button on the left side of the screen. Pass ImageId with only the number of the image asset. If you leave it out, a square with the first letter of the name is used. The icon never shows any source code, only the image or the letter. Callback runs when it is tapped.", es = "api.Icon crea un botón cuadrado a la izquierda de la pantalla. Pasa ImageId con solo el número del asset de imagen. Si lo omites, se usa un cuadro con la primera letra del nombre. El icono nunca muestra código fuente, solo la imagen o la letra. Callback se ejecuta al tocarlo.", pt = "api.Icon cria um botão quadrado à esquerda da tela. Passe ImageId só com o número do asset de imagem. Se omitir, usa um quadrado com a primeira letra do nome. O ícone nunca mostra código-fonte, só a imagem ou a letra. Callback roda ao tocar.", code = [[
+api.Icon({
+	Name = "My addon",
+	ImageId = "1234567890",
+	Callback = function()
+		print("icon tapped")
+	end,
+})]]},
+{t = "Notify and Auto Build", p = "api.Notify(title, text) shows a message on screen. api.AutoBuild() gives you the Auto Build state, for example selectedBuild, which is the build you picked in its list. It returns nil when Auto Build is not loaded.", es = "api.Notify(título, texto) muestra un mensaje en pantalla. api.AutoBuild() te da el estado de Auto Build, por ejemplo selectedBuild, que es la build que elegiste en su lista. Devuelve nil si Auto Build no está cargado.", pt = "api.Notify(título, texto) mostra uma mensagem na tela. api.AutoBuild() dá o estado do Auto Build, por exemplo selectedBuild, que é a build que você escolheu na lista. Devolve nil se o Auto Build não estiver carregado.", code = [[
+api.Notify("Title", "Text")
+local ab = api.AutoBuild()
+print(ab and ab.selectedBuild)]]},
+{t = "Unloading", p = "When you turn the addon off in the Addons group, onUnload runs once. Disconnect every event you connected and stop every loop there, so nothing keeps running after the addon is off. The groups and tabs you already created stay visible until you restart, but they stop doing anything if you disconnected them.", es = "Cuando apagas el addon en el group Addons, se ejecuta onUnload una vez. Desconecta cada evento que conectaste y para cada loop ahí, para que nada siga corriendo con el addon apagado. Los groups y pestañas que ya creaste siguen visibles hasta reiniciar, pero dejan de hacer algo si los desconectaste.", pt = "Quando você desliga o addon no group Addons, onUnload roda uma vez. Desconecte cada evento que conectou e pare cada loop ali, para que nada continue rodando com o addon desligado. Os groups e abas que você já criou ficam visíveis até reiniciar, mas param de fazer algo se você os desconectou.", code = [[
+local conn
+onLoad = function(api)
+	conn = game:GetService("RunService").Heartbeat:Connect(function() end)
+end,
+onUnload = function(api)
+	if conn then conn:Disconnect() end
+end]]},
+{t = "Publishing", p = "Open the Workshop and go to the Addons tab. Write a name, a description, an optional image id for the card, and paste the code (or use FROM PASTE for large code). Then press PUBLISH ADDON. The code is checked to compile before uploading, so syntax errors are caught first.", es = "Abre el Workshop y ve a la pestaña Addons. Escribe un nombre, una descripción, un image id opcional para la tarjeta, y pega el código (o usa FROM PASTE si es largo). Luego presiona PUBLISH ADDON. El código se revisa que compile antes de subir, así que los errores de sintaxis se detectan primero.", pt = "Abra o Workshop e vá à aba Addons. Escreva um nome, uma descrição, um image id opcional para o cartão, e cole o código (ou use FROM PASTE se for grande). Depois aperte PUBLISH ADDON. O código é verificado para compilar antes de subir, então erros de sintaxe são pegos primeiro.", code = nil},
+{t = "Safety", p = "An addon runs with the same permissions as your executor: it can read files, make web requests and do anything a script can. Install only addons from people you trust, and read the code before you turn one on.", es = "Un addon corre con los mismos permisos que tu ejecutor: puede leer archivos, hacer peticiones web y hacer todo lo que puede un script. Instala solo addons de gente de confianza, y lee el código antes de encenderlo.", pt = "Um addon roda com as mesmas permissões do seu executor: pode ler arquivos, fazer requisições web e fazer tudo que um script pode. Instale apenas addons de pessoas confiáveis, e leia o código antes de ligar.", code = nil},
+}
+for _, sec in ipairs(TUT_SECTIONS) do
+LT(sec.t, sec.es, sec.pt)
+LT(sec.p, sec.es, sec.pt)
+end
+LT("Addon tutorial", "Tutorial de addons", "Tutorial de addons")
+LT("Open tutorial", "Abrir tutorial", "Abrir tutorial")
+LT("Opens the addon tutorial with examples of every element", "Abre el tutorial de addons con ejemplos de cada elemento", "Abre o tutorial de addons com exemplos de cada elemento")
+LT("Addon Tutorial", "Tutorial de addons", "Tutorial de addons")
+LT("How to make addons and plugins", "Cómo crear addons y plugins", "Como criar addons e plugins")
+LT("Addons", "Addons", "Addons")
+LT("Turn this addon on or off", "Enciende o apaga este addon", "Liga ou desliga este addon")
+LT("On loads the addon, off unloads it. Its groups stay until you restart", "Encendido lo carga, apagado lo descarga. Sus groups siguen hasta reiniciar", "Ligado carrega o addon, desligado descarrega. Seus groups ficam até reiniciar")
+LT("COPY TEXT", "COPIAR TEXTO", "COPIAR TEXTO")
+LT("Copied the code", "Código copiado", "Código copiado")
+LT("This executor has no clipboard", "Este ejecutor no tiene portapapeles", "Este executor não tem área de transferência")
+
+local function tutColor(key, fallback)
+local ok, v = pcall(function() return Library.Theme[key] end)
+if ok and typeof(v) == "Color3" then return v end
+return fallback
+end
+local function tutButton(parent, text, size, pos, color)
+local b = Instance.new("TextButton")
+b.Size = size
+b.Position = pos
+b.BackgroundColor3 = color
+b.Text = text
+b.TextColor3 = Color3.new(1, 1, 1)
+b.Font = Enum.Font.GothamBold
+b.TextSize = 13
+b.AutoButtonColor = false
+b.BorderSizePixel = 0
+b.Parent = parent
+local c = Instance.new("UICorner")
+c.CornerRadius = UDim.new(0, 6)
+c.Parent = b
+pcall(function()
+Library._style.stroke(b, Library.Theme.Border, 1)
+Library._style.surfaceGradient(b)
+Library._style.innerBevel(b)
+end)
+local hover = color:Lerp(Color3.new(1, 1, 1), 0.15)
+local TweenSvc = game:GetService("TweenService")
+b.MouseEnter:Connect(function() TweenSvc:Create(b, TweenInfo.new(0.12), {BackgroundColor3 = hover}):Play() end)
+b.MouseLeave:Connect(function() TweenSvc:Create(b, TweenInfo.new(0.14), {BackgroundColor3 = color}):Play() end)
+return b
+end
+local function copyCode(code)
+local fn = setclipboard or toclipboard or set_clipboard
+if fn then
+pcall(fn, code)
+notify("Tutorial", Lt("Copied the code"))
+else
+notify("Tutorial", Lt("This executor has no clipboard"))
+end
+end
+local tutWin
+local function openTutorial()
+if tutWin then
+tutWin:Destroy()
+tutWin = nil
+end
+local UIS = game:GetService("UserInputService")
+local vp = workspace.CurrentCamera.ViewportSize
+local BASE_W, BASE_H = 640, 680
+local fit = math.max(0.3, math.min(1, (vp.X - 16) / BASE_W, (vp.Y - 40) / BASE_H))
+tutWin = Instance.new("ScreenGui")
+tutWin.Name = "LegacyAddonTutorial"
+tutWin.ResetOnSpawn = false
+tutWin.DisplayOrder = 960
+pcall(function() tutWin.Parent = game:GetService("CoreGui") end)
+if not tutWin.Parent then tutWin.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui") end
+local main = Instance.new("Frame")
+main.Size = UDim2.fromOffset(BASE_W, BASE_H)
+main.Position = UDim2.fromOffset(math.floor((vp.X - BASE_W * fit) / 2), math.floor((vp.Y - BASE_H * fit) / 2))
+main.BackgroundColor3 = tutColor("Background", Color3.fromRGB(28, 28, 31))
+main.BorderSizePixel = 0
+main.Parent = tutWin
+local sc = Instance.new("UIScale")
+sc.Scale = fit
+sc.Parent = main
+local mc = Instance.new("UICorner")
+mc.CornerRadius = UDim.new(0, 10)
+mc.Parent = main
+pcall(function() Library._style.stroke(main, Library.Theme.Border, 1) end)
+local top = Instance.new("Frame")
+top.Size = UDim2.new(1, 0, 0, 40)
+top.BackgroundColor3 = tutColor("Secondary", Color3.fromRGB(34, 34, 37))
+top.BorderSizePixel = 0
+top.Active = true
+top.Parent = main
+local tc = Instance.new("UICorner")
+tc.CornerRadius = UDim.new(0, 10)
+tc.Parent = top
+local head = Instance.new("TextLabel")
+head.Size = UDim2.new(1, -60, 1, 0)
+head.Position = UDim2.fromOffset(12, 0)
+head.BackgroundTransparency = 1
+head.Text = Lt("Addon tutorial")
+head.TextColor3 = tutColor("Text", Color3.new(1, 1, 1))
+head.Font = Enum.Font.GothamBold
+head.TextSize = 17
+head.TextXAlignment = Enum.TextXAlignment.Left
+head.Parent = top
+local close = tutButton(top, "X", UDim2.fromOffset(28, 26), UDim2.new(1, -36, 0, 7), Color3.fromRGB(190, 60, 60))
+close.MouseButton1Click:Connect(function() tutWin.Enabled = false end)
+local dragging, dragStart, startAbs = false, nil, nil
+top.InputBegan:Connect(function(input)
+if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+dragging = true
+dragStart = input.Position
+startAbs = main.AbsolutePosition
+input.Changed:Connect(function()
+if input.UserInputState == Enum.UserInputState.End then dragging = false end
+end)
+end
+end)
+UIS.InputChanged:Connect(function(input)
+if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+local d = input.Position - dragStart
+local v = workspace.CurrentCamera.ViewportSize
+main.Position = UDim2.fromOffset(math.clamp(startAbs.X + d.X, -main.AbsoluteSize.X + 80, v.X - 80), math.clamp(startAbs.Y + d.Y, 0, v.Y - 36))
+end
+end)
+local scroll = Instance.new("ScrollingFrame")
+scroll.Size = UDim2.new(1, -20, 1, -52)
+scroll.Position = UDim2.fromOffset(10, 46)
+scroll.BackgroundColor3 = tutColor("GroupBackground", Color3.fromRGB(24, 24, 27))
+scroll.BorderSizePixel = 0
+scroll.ScrollBarThickness = 6
+scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+scroll.CanvasSize = UDim2.new()
+scroll.Parent = main
+local scc = Instance.new("UICorner")
+scc.CornerRadius = UDim.new(0, 8)
+scc.Parent = scroll
+local list = Instance.new("UIListLayout")
+list.Padding = UDim.new(0, 10)
+list.SortOrder = Enum.SortOrder.LayoutOrder
+list.Parent = scroll
+local pad = Instance.new("UIPadding")
+pad.PaddingTop = UDim.new(0, 10)
+pad.PaddingLeft = UDim.new(0, 10)
+pad.PaddingRight = UDim.new(0, 10)
+pad.PaddingBottom = UDim.new(0, 10)
+pad.Parent = scroll
+for i, sec in ipairs(TUT_SECTIONS) do
+local card = Instance.new("Frame")
+card.Size = UDim2.new(1, 0, 0, 0)
+card.AutomaticSize = Enum.AutomaticSize.Y
+card.BackgroundColor3 = tutColor("Secondary", Color3.fromRGB(34, 34, 37))
+card.BorderSizePixel = 0
+card.LayoutOrder = i
+card.Parent = scroll
+local cc = Instance.new("UICorner")
+cc.CornerRadius = UDim.new(0, 8)
+cc.Parent = card
+local cl = Instance.new("UIListLayout")
+cl.Padding = UDim.new(0, 6)
+cl.SortOrder = Enum.SortOrder.LayoutOrder
+cl.Parent = card
+local cp = Instance.new("UIPadding")
+cp.PaddingTop = UDim.new(0, 10)
+cp.PaddingBottom = UDim.new(0, 10)
+cp.PaddingLeft = UDim.new(0, 12)
+cp.PaddingRight = UDim.new(0, 12)
+cp.Parent = card
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 0)
+title.AutomaticSize = Enum.AutomaticSize.Y
+title.BackgroundTransparency = 1
+title.LayoutOrder = 1
+title.TextWrapped = true
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Font = Enum.Font.GothamBold
+title.TextSize = 15
+title.TextColor3 = tutColor("Text", Color3.new(1, 1, 1))
+title.Text = Lt(sec.t)
+title.Parent = card
+local prose = Instance.new("TextLabel")
+prose.Size = UDim2.new(1, 0, 0, 0)
+prose.AutomaticSize = Enum.AutomaticSize.Y
+prose.BackgroundTransparency = 1
+prose.LayoutOrder = 2
+prose.TextWrapped = true
+prose.TextXAlignment = Enum.TextXAlignment.Left
+prose.Font = Enum.Font.Gotham
+prose.TextSize = 13
+prose.TextColor3 = tutColor("SubText", Color3.fromRGB(196, 206, 214))
+prose.Text = Lt(sec.p)
+prose.Parent = card
+if sec.code then
+local codeBox = Instance.new("TextLabel")
+codeBox.Size = UDim2.new(1, 0, 0, 0)
+codeBox.AutomaticSize = Enum.AutomaticSize.Y
+codeBox.BackgroundColor3 = Color3.fromRGB(14, 18, 24)
+codeBox.BorderSizePixel = 0
+codeBox.LayoutOrder = 3
+codeBox.TextWrapped = false
+codeBox.TextXAlignment = Enum.TextXAlignment.Left
+codeBox.TextYAlignment = Enum.TextYAlignment.Top
+codeBox.Font = Enum.Font.Code
+codeBox.TextSize = 12
+codeBox.TextColor3 = Color3.fromRGB(190, 230, 255)
+codeBox.Text = sec.code
+codeBox.Parent = card
+local kc = Instance.new("UICorner")
+kc.CornerRadius = UDim.new(0, 6)
+kc.Parent = codeBox
+local kp = Instance.new("UIPadding")
+kp.PaddingTop = UDim.new(0, 8)
+kp.PaddingBottom = UDim.new(0, 8)
+kp.PaddingLeft = UDim.new(0, 10)
+kp.PaddingRight = UDim.new(0, 10)
+kp.Parent = codeBox
+local copyBtn = tutButton(card, Lt("COPY TEXT"), UDim2.new(1, 0, 0, 30), UDim2.new(0, 0, 0, 0), Color3.fromRGB(26, 159, 255))
+copyBtn.LayoutOrder = 4
+copyBtn.MouseButton1Click:Connect(function() copyCode(sec.code) end)
+end
+end
+end
+
+local tutGroup = NS:AddGroup({Name = Lt("Addon Tutorial"), Info = Lt("How to make addons and plugins"), Side = "Right"})
+tutGroup:AddButton({
+Name = Lt("Open tutorial"),
+Info = Lt("Opens the addon tutorial with examples of every element"),
+Callback = function()
+local ok, err = pcall(openTutorial)
+if not ok then notify("Tutorial", "error: " .. tostring(err)) end
+end,
+})
+
 -- startup: load what was enabled last time
 loadEnabled()
 for _, name in ipairs(listFiles()) do
